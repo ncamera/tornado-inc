@@ -1,0 +1,19 @@
+# Local Unreal Engine and editor output
+Binaries/
+DerivedDataCache/
+Intermediate/
+Saved/
+.vs/
+*.sln
+*.VC.db
+*.suo
+*.user
+
+# Local packages, test captures and user data
+/Checkpoints/
+/Packaged/
+*.sav
+*.log
+node_modules/
+.env
+.env.*

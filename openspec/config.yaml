@@ -1,0 +1,15 @@
+schema: spec-driven
+context: |
+  Write all files in English. Tornado Inc is a Windows UE5 game in preproduction.
+  See GAME_DESIGN.md, docs/CHECKPOINTS.md and GOAL.md.
+  The owner approved continuous live zoom from pursuit to aerial steering.
+  Treat visual references as targets and record what actually ran.
+rules:
+  proposal:
+    - Identify the playable milestone and the player experience it improves.
+  design:
+    - Record decisions, tradeoffs, alternatives and evidence that would change the choice.
+  specs:
+    - Include player-observable outcomes and regression or failure scenarios.
+  tasks:
+    - Include packaged gameplay checks and independent review for playable changes.

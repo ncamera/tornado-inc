@@ -1,0 +1,27 @@
+# Visual development prompts
+
+These standalone prompts were used with the built-in image generator. The two frames explore different camera distances and environments. They are art direction references for approval. The HUD values are illustrative.
+
+## A · The Crossing
+
+[Open concept](the-crossing.png)
+
+```text
+Use case: photorealistic-natural. A single wide landscape 16:9 full-bleed AAA gameplay target frame for an original photorealistic 3D game where you steer the tornado itself. Capture the immersive clarity of a very high-end real-time game with the natural textures, light, and scale of large-format storm photography. Detailed, highly legible, physically plausible, even the shadows hold detail. No letterboxing. No title, no watermark, no brand marks, no fireballs, no fantasy effects, no gore, no posters or collage.
+
+A • THE CROSSING. Immediate close third-person pursuit, wide 24 mm lens from just above two-story roof level, slightly behind and to the right of our moving tornado, looking slightly downward along the rain-soaked main street of a small American Great Plains town. The player's tornado is HUGE, quite close, offset on the left third, a twisting tapered graphite column of textured condensation curling up out of the frame into a green-gray mesocyclone. See its foot clearly ripping across the street in the left middle foreground, with a low turbulent skirt of ochre soil and fine spray. Splintered lumber and torn shingles swept in a coherent curved trajectory emphasize the rotation. Key moment on the right foreground, wind peeling one large section of pale metal roofing up from a red timber workshop, exposing snapped blond timber rafters still attached to the wall in sharp detail. One yellow school bus driving away on the wet road in the middle distance. Power lines bending, cottonwood leaves showing silver undersides. Clear forward sightline down the double yellow lines, toward tall sunlit concrete grain silos and a water tower on the far right of center. Raking late-afternoon sunlight slices under the black cloud shelf from the far right, luminous gold reflecting off wet asphalt and backlighting the airborne spray against cold slate shadows. Tactile, terrifying and beautiful. Keep central sightline clear. No vehicle or human avatar in foreground.
+
+A very restrained, beautifully typeset modern instrument HUD over the scene, crisp white condensed sans serif numerals with a subtle dark drop shadow and tiny amber accents. At top center a little amber clock glyph beside the white digital countdown "02:14". At bottom left a delicate curved segmented wind gauge with a single amber needle and "218 km/h" in white. At bottom right small amber "×4" then white "CHAIN". Keep generous safe margins, no boxes, no additional text or graphics. The scene is the hero.
+```
+
+## B · The Divide
+
+[Open concept](the-divide.png)
+
+```text
+Use case: photorealistic-natural. A single wide landscape 16:9 full-bleed AAA gameplay target frame for an original photorealistic 3D game where you steer the tornado itself. Capture the immersive clarity of a very high-end real-time game with the natural textures, light, and scale of large-format storm photography. Detailed, highly legible, physically plausible, even the shadows hold detail. No letterboxing. No title, no watermark, no brand marks, no fireballs, no fantasy effects, no gore, no posters or collage.
+
+B • THE DIVIDE. A spectacular HIGH overhead oblique tracking view from a helicopter altitude over a dense contemporary river city at luminous blue hour, looking DOWN at a steep 55 degree angle. No horizon or sky. The city fills the whole frame to all edges, real-world proportions and rich large-scale detail. The avatar is a single sharply resolved, pale silver, striated vortex lit by the last light, curling from OFF the top LEFT edge diagonally down to a very distinct ground contact point just left of center and slightly BELOW middle. See the whirling debris skirt tear roofs off a group of brick warehouses there. A sharply legible blacked-out swath of wreckage and scattered pale rafters through several blocks traces our path from the bottom edge to this touchdown. The rest of the city glows. The main composition is a meaningful choice AHEAD of the vortex, to its RIGHT: a curving riverfront avenue of closely spaced amber-lit low rise blocks or a cable-stayed bridge over a winding inky blue river to a bright reinforced district of tall concrete office towers on the far bank. Intricate tiny lines of headlights and red tail lights reveal evacuation traffic. Reflected gold and silver ribbons in the river, a distant veil of rain over upper corners, glass catching glints, wet rooftops, photographic atmosphere with no fog hiding the route. Vivid petrol-blue color separation, luminous amber light against the cold storm. A city one could navigate at a glance. No tilt-shift, no miniature, no map overlays, no arrows.
+
+A very restrained, beautifully typeset modern instrument HUD over the scene, crisp white condensed sans serif numerals with a subtle dark drop shadow and tiny amber accents. At top center a little amber clock glyph beside the white digital countdown "02:14". At bottom left a delicate curved segmented wind gauge with a single amber needle and "218 km/h" in white. At bottom right small amber "×4" then white "CHAIN". Keep generous safe margins, no boxes, no additional text or graphics. The scene is the hero.
+```
