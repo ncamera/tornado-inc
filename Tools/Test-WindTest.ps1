@@ -4,21 +4,23 @@ param(
     [Parameter(Mandatory)][string]$Package,
     [string]$Profiles = (Join-Path ([IO.Path]::GetTempPath()) 'TornadoIncQA'),
     [ValidateSet('1280x720','1920x1080','2560x1080','3840x2160')][string]$Resolution = '1280x720',
-    [switch]$Audio
+    [switch]$Audio,
+    [switch]$Divide
 )
 $ErrorActionPreference = 'Stop'
+if ($Audio -and $Divide) { throw 'Run -Audio and -Divide separately.' }
 $exe = Get-Item -LiteralPath (Join-Path $Package 'TornadoInc.exe')
 $binaries = Join-Path $exe.DirectoryName 'TornadoInc/Binaries/Win64'
 if (!(Test-Path -LiteralPath "$binaries/TornadoInc-Win64-Shipping.exe" -PathType Leaf) -or
     (Test-Path -LiteralPath "$binaries/TornadoInc.exe")) {
     throw 'Refusing to launch an unverified or Development package. Rebuild as Shipping.'
 }
-if ($exe.VersionInfo.ProductName -cne 'Tornado Inc QA v5') {
+if ($exe.VersionInfo.ProductName -cne 'Tornado Inc QA v6') {
     throw 'This package needs a different version of the QA launcher. Use the test script from its own revision.'
 }
 $profilePath = Join-Path ([IO.Path]::GetFullPath($Profiles)) ([guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $profilePath | Out-Null
-$mode = if ($Audio) { '-CheckAudio' } else { '-Check' }
+$mode = if ($Divide) { '-CheckDivide' } elseif ($Audio) { '-CheckAudio' } else { '-Check' }
 $launch = @($mode, ('"' + $profilePath + '"'), $Resolution)
 $gamePath = (Get-Item -LiteralPath "$binaries/TornadoInc-Win64-Shipping.exe").FullName
 function Invoke-OfflineCheck {
@@ -47,8 +49,44 @@ function Invoke-OfflineCheck {
     if (!$samples -or $endpointSeen) { throw "Offline verification failed. Samples $samples, endpoint seen $endpointSeen." }
     Write-Output "No game endpoints in $samples TCP/UDP samples."
 }
+function Assert-CaptureSizes([string[]]$Names) {
+    foreach ($name in $Names) {
+        $frame = Get-Item -LiteralPath (Join-Path $profilePath "Saved/Screenshots/Windows/$name.png")
+        if ($frame.Length -lt 1024) { throw "Empty screenshot $name" }
+        $reader = [IO.File]::OpenRead($frame.FullName)
+        try {
+            $header = [byte[]]::new(24)
+            if ($reader.Read($header,0,24) -ne 24 -or
+                [BitConverter]::ToString($header,0,16) -cne '89-50-4E-47-0D-0A-1A-0A-00-00-00-0D-49-48-44-52') {
+                throw "Bad PNG header $name"
+            }
+            $w = [Net.IPAddress]::NetworkToHostOrder([BitConverter]::ToInt32($header,16))
+            $h = [Net.IPAddress]::NetworkToHostOrder([BitConverter]::ToInt32($header,20))
+            if ("${w}x${h}" -ne $Resolution) { throw "Wrong capture size $name ${w}x${h}" }
+        } finally { $reader.Dispose() }
+    }
+}
 Write-Output "QA profile $profilePath"
 Invoke-OfflineCheck
+if ($Divide) {
+    $names = 'town','switched','controls','pause','retry','blackout','victory','expiry','quality','return'
+    $expected = @($names | ForEach-Object { "DivideCheck PASS $_" }) + 'DivideCheck complete failures=0'
+    $expected = $expected[0..6] + @(
+        'DivideCheck passes=4/4 ticksPerPass=21600 partialTicks=0 cars=24 sites=12',
+        'DivideCheck route 0 win=4727 points=8000 latched=1',
+        'DivideCheck route 1 win=4652 points=21500 latched=1',
+        'DivideCheck route 2 win=6867 points=11000 latched=1',
+        'DivideCheck route 3 win=7587 points=11000 latched=1',
+        'DivideCheck route 4 win=1725 points=21000 latched=1'
+    ) + $expected[7..10]
+    $actual = Get-Content -LiteralPath (Join-Path $profilePath 'Saved/DivideCheck.txt')
+    if (($actual -join "`n") -cne ($expected -join "`n")) { throw 'Unexpected river checks. Inspect DivideCheck.txt.' }
+    $frames = 'RiverTitle','RiverNear','RiverPause','RiverWest','RiverBridge','RiverBlackout',
+              'RiverYard','RiverResults','RiverLow','RiverReturn'
+    Assert-CaptureSizes $frames
+    Write-Output "Passed $($names.Count) river checks and captured $($frames.Count) frames at $Resolution for inspection."
+    return
+}
 $log = Get-Content -Raw -LiteralPath (Join-Path $profilePath 'Saved/WindTest.txt')
 if ($log -match 'StormCheck FAIL' -or $log -notmatch 'StormCheck complete failures=0' -or
     $log -notmatch 'StormCheck muted=1') { throw 'Game verification failed. Inspect WindTest.txt.' }
@@ -101,18 +139,7 @@ $extra = $result.Substring($log.Length)
 if ($extra -notmatch 'StormCheck PASS comfort relaunch' -or $extra -notmatch 'StormCheck PASS both titles' -or
     $extra -notmatch 'StormCheck complete failures=0' -or $extra -match 'StormCheck FAIL') { throw 'Preferences did not survive relaunch.' }
 $frames += 'TitleSettings','WindTitle','WindSettings'
-foreach ($name in $frames) {
-    $frame = Get-Item -LiteralPath (Join-Path $profilePath "Saved/Screenshots/Windows/$name.png")
-    if ($frame.Length -lt 1024) { throw "Empty screenshot $name" }
-    $reader = [IO.File]::OpenRead($frame.FullName)
-    try {
-        $header = [byte[]]::new(24)
-        if ($reader.Read($header,0,24) -ne 24) { throw "Bad PNG header $name" }
-        $w = $header[18] * 256 + $header[19]
-        $h = $header[22] * 256 + $header[23]
-        if ("${w}x${h}" -ne $Resolution) { throw "Wrong capture size $name ${w}x${h}" }
-    } finally { $reader.Dispose() }
-}
+Assert-CaptureSizes $frames
 $settings = Get-Content -Raw -LiteralPath (Join-Path $profilePath 'Saved/Config/Windows/GameUserSettings.ini')
 if ($settings -notmatch 'Muted=True') { throw 'Mute setting did not persist in QA profile.' }
 Write-Output "Passed $($actual.Count + 2) checks and captured $($frames.Count) frames at $Resolution for inspection."

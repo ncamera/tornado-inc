@@ -28,19 +28,30 @@ void AStormController::BeginPlay()
 {
     Super::BeginPlay();
     if (!IsLocalController()) return;
-    Street = GetWorld()->SpawnActor<AStormStreet>();
+    const FString Selection = GetWorld()->URL.GetOption(TEXT("District="), TEXT("Crossing"));
+    bDivide = Selection == TEXT("Divide");
     Vortex = GetWorld()->SpawnActor<AStormVortex>();
-    Evacuation = GetWorld()->SpawnActor<AStormEvacuation>();
-    TargetCount = Street->GetTargetCount();
+    if (bDivide)
+    {
+        GConfig->GetBool(TEXT("StormComfort"), TEXT("RiverDetail"), bHighDetail, GGameUserSettingsIni);
+        PlaceRiverScene();
+    }
+    else
+    {
+        Street = GetWorld()->SpawnActor<AStormStreet>();
+        Evacuation = GetWorld()->SpawnActor<AStormEvacuation>();
+        TargetCount = Street->GetTargetCount();
+    }
     SetInputMode(FInputModeGameOnly());
     SetViewTarget(this);
     GConfig->GetBool(TEXT("WindTest"), TEXT("Muted"), bMuted, GGameUserSettingsIni);
     LoadComfort();
-    ShowMenu(true);
+    ShowMenu(!bDivide && Selection != TEXT("Wind"));
     FrameStorm(0.f);
     FString TestDirectory;
     bChecking = FParse::Param(FCommandLine::Get(), TEXT("StormCheck")) &&
         FParse::Value(FCommandLine::Get(), TEXT("UserDir="), TestDirectory) && !TestDirectory.IsEmpty();
+    bRiverCheck = bChecking && FParse::Param(FCommandLine::Get(), TEXT("StormDivideCheck"));
     bAudioCheck = bChecking && FParse::Param(FCommandLine::Get(), TEXT("StormAudioCheck"));
     bResumeCheck = bChecking && FParse::Param(FCommandLine::Get(), TEXT("StormResumeCheck"));
     bPhysicsCheck = bChecking && FParse::Param(FCommandLine::Get(), TEXT("StormPhysicsCheck"));
@@ -69,15 +80,19 @@ void AStormController::ShowMenu(bool bSelectCrossing)
 
 void AStormController::StartRun()
 {
-    Street->ResetStreet();
-    Street->ConfigureDistrict(bCrossing, bSecondVisit && bRoofDefense);
-    Evacuation->ResetTrip(bCrossing, bSecondVisit && !bRoofDefense);
+    if (bDivide) RiverRun.Reset();
+    else
+    {
+        Street->ResetStreet();
+        Street->ConfigureDistrict(bCrossing, bSecondVisit && bRoofDefense);
+        Evacuation->ResetTrip(bCrossing, bSecondVisit && !bRoofDefense);
+    }
     bReady = bSuspended = bFinished = false;
     if (!bSecondVisit) bRoofDefense = false;
     bWide = bSlow = false;
     Shape = ChainLeft = 0.f;
     Shops = ElevatorStage = 0;
-    TimeLeft = bCrossing ? 180.f : 90.f;
+    TimeLeft = bCrossing || bDivide ? 180.f : 90.f;
     Score = Broken = Chain = 0;
     LastHitAge = 10.f;
     ClearAudio();
@@ -89,15 +104,25 @@ void AStormController::StartRun()
     Ground = FVector(-6200, 0, 0);
     Velocity = FVector::ZeroVector;
     Orbit = Zoom = ZoomLead = ZoomGoal = AnimationTime = 0.f;
-    WindKph = bCrossing ? PeakWind() * 3.6f : 185.f;
-    UpdateDistrictDisplay();
+    WindKph = bCrossing || bDivide ? PeakWind() * 3.6f : 185.f;
+    if (bDivide)
+    {
+        Ground = DivideView::Contact(RiverRun.Ground);
+        Zoom = ZoomLead = ZoomGoal = 1.f;
+        Sheltered = Passengers = 0;
+        Waiting = 72;
+        Stress = 0.f;
+        StressLabel.Reset();
+    }
+    else UpdateDistrictDisplay();
 }
 
 void AStormController::PlayerTick(float DeltaSeconds)
 {
-    if (bChecking && !bPhysicsCheck && !bFilming) QueueCheckInput();
+    if (bRiverCheck) QueueRiverInput();
+    else if (bChecking && !bPhysicsCheck && !bFilming) QueueCheckInput();
     Super::PlayerTick(DeltaSeconds);
-    if (!Street || !Vortex) return;
+    if (bTravelPending || !Vortex || (!bDivide && !Street)) return;
     if (bFilming)
     {
         if (bRouteFilm) RecordJourney(DeltaSeconds);
@@ -109,6 +134,11 @@ void AStormController::PlayerTick(float DeltaSeconds)
         RunPhysicsChecks(DeltaSeconds);
         return;
     }
+    if (bRiverCheck)
+    {
+        RunRiverChecks();
+        return;
+    }
     if (bChecking)
     {
         if (CheckFrame >= 1479) RunFeedbackChecks(DeltaSeconds);
@@ -117,6 +147,7 @@ void AStormController::PlayerTick(float DeltaSeconds)
         return;
     }
     ReadControls(DeltaSeconds);
+    if (bTravelPending) return;
     FrameStorm(DeltaSeconds);
     UpdateAudio();
 }
@@ -128,6 +159,17 @@ void AStormController::ReadControls(float Dt)
     {
         ReadComfort();
         return;
+    }
+    if (bReady && WasInputKeyJustPressed(EKeys::Three))
+    {
+        TravelTo(bDivide ? TEXT("District=Crossing") : TEXT("District=Divide"));
+        return;
+    }
+    if (bDivide && WasInputKeyJustPressed(EKeys::G))
+    {
+        bHighDetail = !bHighDetail;
+        GConfig->SetBool(TEXT("StormComfort"), TEXT("RiverDetail"), bHighDetail, GGameUserSettingsIni);
+        GConfig->Flush(false, GGameUserSettingsIni);
     }
     if ((bReady || bSuspended) && WasInputKeyJustPressed(EKeys::C))
     {
@@ -144,7 +186,8 @@ void AStormController::ReadControls(float Dt)
         }
         if (WasInputKeyJustPressed(EKeys::Tab))
         {
-            ShowMenu(bReady ? !bCrossing : bCrossing);
+            if (bDivide && bReady) TravelTo(TEXT("District=Wind"));
+            else ShowMenu(bReady ? !bCrossing : bCrossing);
             return;
         }
         if (bCrossing && bFinished && !bSecondVisit &&
@@ -169,8 +212,8 @@ void AStormController::ReadControls(float Dt)
         return;
     }
     if (bSuspended) return;
-    if (bCrossing && WasInputKeyJustPressed(EKeys::F)) bWide = !bWide;
-    bSlow = bCrossing && (IsInputKeyDown(EKeys::LeftShift) || IsInputKeyDown(EKeys::RightShift));
+    if ((bCrossing || bDivide) && WasInputKeyJustPressed(EKeys::F)) bWide = !bWide;
+    bSlow = (bCrossing || bDivide) && (IsInputKeyDown(EKeys::LeftShift) || IsInputKeyDown(EKeys::RightShift));
 
     if (IsInputKeyDown(EKeys::RightMouseButton))
     {
@@ -190,6 +233,11 @@ void AStormController::ReadControls(float Dt)
 void AStormController::Simulate(float Dt, const FVector2D& Move)
 {
     if (bReady || bSuspended || bFinished) return;
+    if (bDivide)
+    {
+        StepRiver(Dt, Move);
+        return;
+    }
     const FVector Desired = FRotator(0, Orbit, 0).RotateVector(FVector(Move.GetSafeNormal(), 0)) * (bSlow ? 250. : 1500.);
     // Short steps prevent skipping narrow targets during a frame hitch.
     float Remaining = FMath::Min(TimeLeft, Dt);
@@ -279,6 +327,11 @@ void AStormController::FrameStorm(float Dt)
         const float Smoothed = ZoomGoal + (Zoom - ZoomGoal + (ZoomLead - ZoomGoal) * Step) * Decay;
         ZoomLead = ZoomGoal + (ZoomLead - ZoomGoal) * Decay;
         Zoom = FMath::Lerp(Smoothed, FMath::FInterpConstantTo(Zoom, Smoothed, Dt, .72f), MotionBlend);
+    }
+    if (bDivide)
+    {
+        FrameRiver(Dt);
+        return;
     }
     const FRotator Heading(0, Orbit, 0);
     const double CameraShape = bCrossing ? FMath::Lerp(Shape, 1.f, MotionBlend) : 0.;

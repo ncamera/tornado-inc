@@ -475,7 +475,8 @@ void AStormController::CheckMixer()
     bool bDistinct = true;
     TSet<uint32> Fingerprints;
     for (EStormCue Cue : {EStormCue::Strain, EStormCue::Roof, EStormCue::Frame, EStormCue::Support,
-                          EStormCue::MetalImpact, EStormCue::WoodImpact, EStormCue::Prop, EStormCue::Fastener})
+                          EStormCue::MetalImpact, EStormCue::WoodImpact, EStormCue::Prop, EStormCue::Fastener,
+                          EStormCue::Breaker, EStormCue::Energize, EStormCue::Latch})
     {
         bDistinct &= Energy(Cue, 0, 1, 1, 0).Y > 0;
         Fingerprints.Add(FCrc::MemCrc32(PCM, sizeof(PCM)));
@@ -483,7 +484,7 @@ void AStormController::CheckMixer()
     const bool bGains = Energy(EStormCue::Frame, 0, 0, 0, 1).IsZero() &&
         Energy(EStormCue::Reward, 0, 0, 1, 0).IsZero();
     Probe.Reset();
-    const bool bPass = bStereo && bDistinct && bGains && Fingerprints.Num() == 8 && !Probe.ActiveVoices();
+    const bool bPass = bStereo && bDistinct && bGains && Fingerprints.Num() == 11 && !Probe.ActiveVoices();
     if (!bPass) ++Failures;
     RecordCheck(FString::Printf(TEXT("Roof energy near %.0f/%.0f reversed aerial %.0f/%.0f, distinct %d"),
         R.X, R.Y, L.X, L.Y, Fingerprints.Num()));

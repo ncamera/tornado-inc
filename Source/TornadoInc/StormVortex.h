@@ -15,7 +15,7 @@ class TORNADOINC_API AStormVortex : public AActor
 
 public:
     AStormVortex();
-    void Animate(const FVector& Ground, float Radius, float Seconds, const FVector& Eye, float MotionReduction);
+    void Animate(const FVector& Ground, float Radius, float Seconds, const FVector& Eye, float MotionReduction, bool bRiver = false);
     bool HasStormMaterial() const;
     float PavementFraction() const { return PavedContact; }
     uint32 PresentationHash() const;

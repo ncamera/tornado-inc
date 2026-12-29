@@ -1,4 +1,5 @@
 #include "StormVortex.h"
+#include "DivideLayout.h"
 
 #include "Engine/Texture2D.h"
 #include "Engine/World.h"
@@ -219,7 +220,7 @@ uint32 AStormVortex::PresentationHash() const
     return FCrc::MemCrc32(ChipNormals.GetData(), ChipNormals.Num() * sizeof(FVector), Hash);
 }
 
-void AStormVortex::Animate(const FVector& Ground, float Radius, float Seconds, const FVector& Eye, float MotionReduction)
+void AStormVortex::Animate(const FVector& Ground, float Radius, float Seconds, const FVector& Eye, float MotionReduction, bool bRiver)
 {
     using namespace StormCloud;
     SetActorLocation(Ground);
@@ -235,11 +236,12 @@ void AStormVortex::Animate(const FVector& Ground, float Radius, float Seconds, c
     const float Aerial = FMath::SmoothStep(.48f, .87f, float(View.Z));
     // Direction toward the evening sun. A backlit column scatters strongly
     // along the grazing edge. The face stays in shadow behind the dense core.
-    const FVector Sun(.852, .472, .225);
+    const FVector Sun = bRiver ? FVector(.836, .464, .292) : FVector(.852, .472, .225);
     const float Backlight = FMath::SmoothStep(-.12f, .86f, -float(Sun | View));
     const float SunAcross = float(Sun | Right);
     const float RightAngle = FMath::Atan2(float(Right.Y), float(Right.X));
-    const FLinearColor Evening(1.f, .628f, .339f);
+    const FLinearColor Evening = bRiver ? FLinearColor(.81f, .91f, 1.f) : FLinearColor(1.f, .628f, .339f);
+    const FLinearColor Shadow = bRiver ? FLinearColor(.071f, .087f, .116f) : FLinearColor(.022f, .020f, .018f);
     FRandomStream Stream(1409);
     Parcels.Reset();
     PavedContact = 0.f;
@@ -305,7 +307,7 @@ void AStormVortex::Animate(const FVector& Ground, float Radius, float Seconds, c
             const float Shell = FMath::SmoothStep(.28f, .93f, Layer);
             const float Fold = .76f + .24f * FMath::Sin(Angle * 3.f - H * 6.f - Time * 1.8f);
             const float Exposure = Shell * Fold * (.27f * Direct + .42f * Rim);
-            Light = FLinearColor(.022f, .020f, .018f) * (.73f + Shell * 1.1f + .44f * Fold)
+            Light = Shadow * (.73f + Shell * 1.1f + .44f * Fold)
                 + Evening * Exposure;
             Light.A = bStrand ? .92f : 1.f;
             if (bTangent)
@@ -314,7 +316,7 @@ void AStormVortex::Animate(const FVector& Ground, float Radius, float Seconds, c
                 Width = Length * Stream.FRandRange(.38f, .73f);
                 Row = 2;
                 Light = Evening * (.46f + .37f * Fold);
-                Light.A = Rim * (1.f - Aerial) * (1.f - .26f * MotionReduction);
+                Light.A = Rim * (1.f - (bRiver ? .36f : 1.f) * Aerial) * (1.f - .26f * MotionReduction);
             }
         }
         const float Fade = FMath::SmoothStep(0.f, bDust ? .09f : .063f, Life) * FMath::SmoothStep(0.f, .15f, 1.f - Life);
@@ -327,10 +329,27 @@ void AStormVortex::Animate(const FVector& Ground, float Radius, float Seconds, c
             FMath::SmoothStep(2.5f, 8.f, H));
         const FVector Axis(.046f * H * FMath::Sin(.78f * Time - H),
             H * (-.12f + .075f * FMath::Cos(.52f * Time - .84f * H)), Height);
-        const FVector Center = (Axis + Orbit * Radial) * ParcelScale;
+        FVector Center = (Axis + Orbit * Radial) * ParcelScale;
+        if (bRiver && !bDust)
+        {
+            // The crown leans downwind at altitude. The foot remains fixed on the live contact.
+            const double Top = Aerial * FMath::SmoothStep(0.f, 7.f, H);
+            Center.Y -= 5900. * Top;
+            Center.Z += 5100. * Top;
+            Size *= 1.f + .6f * float(Top);
+        }
         if (bDust)
         {
-            const float Wet = Pavement(Ground + Center);
+            const FVector Patch = (Ground + Center) * .01;
+            const double ChannelDistance = Divide::HalfRiver - FMath::Abs(Patch.Y - Divide::Channel(Patch.X));
+            const double DeckDistance = FMath::Abs(Patch.X - Divide::Fork.X) - Divide::HalfDeck;
+            const float Water = bRiver ? float(FMath::SmoothStep(-2., 2., FMath::Min(ChannelDistance, DeckDistance))) : 0.f;
+            const float Wet = bRiver ? .36f + .64f * Water : Pavement(Ground + Center);
+            if (bRiver)
+            {
+                Center.Z += 480. * Water * Life * Life;
+                Width *= 1.f + 1.9f * Water;
+            }
             PavedContact += Wet;
             // The foot shades the inward part of the spray. A grazing ray
             // still catches droplets thrown beyond that shadow.
@@ -340,6 +359,11 @@ void AStormVortex::Animate(const FVector& Ground, float Radius, float Seconds, c
             const FLinearColor Mist = FLinearColor(.052f, .066f, .074f) + Evening * Scattering;
             Light = (Soil * (1.f - Wet) + Mist * Wet) * (.49f + .51f * Shade);
             Light.A = FMath::Lerp(1.f, bSpray ? 1.f : .84f, Wet);
+            if (bRiver)
+            {
+                const FLinearColor Spray(.34f, .52f, .72f, 0.f);
+                Light += Spray * (Water * (.42f + .58f * Shade));
+            }
             // Water forms flatter, longer streaks above the pavement.
             Length *= 1.f + Wet * .18f;
             Width *= 1.f - Wet * .23f;

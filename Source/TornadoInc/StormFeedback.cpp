@@ -12,6 +12,9 @@ namespace StormFeedback
     {
         switch (Cue)
         {
+        case EStormCue::Breaker:
+        case EStormCue::Energize:
+        case EStormCue::Latch: return 5;
         case EStormCue::Frame:
         case EStormCue::Support: return 4;
         case EStormCue::Roof: return 3;
@@ -29,6 +32,9 @@ namespace StormFeedback
         case EStormCue::Strain: return TEXT("FASTENERS STRAINING");
         case EStormCue::Roof: return TEXT("STEEL ROOF TEARING");
         case EStormCue::Frame: return TEXT("FRAME COLLAPSE");
+        case EStormCue::Breaker: return TEXT("BREAKER TRIPPED");
+        case EStormCue::Energize: return TEXT("RESERVE ONLINE");
+        case EStormCue::Latch: return TEXT("SHUTTERS LOCKED");
         case EStormCue::Support: return TEXT("SUPPORT BROKEN");
         case EStormCue::MetalImpact: return TEXT("METAL IMPACT");
         case EStormCue::WoodImpact: return TEXT("TIMBER IMPACT");

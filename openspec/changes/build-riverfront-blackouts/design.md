@@ -32,9 +32,23 @@ Start with 24 vehicles of three residents each. Release them at two-second inter
 
 Prototype a 300 m aerial range with 54° elevation, −47° pitch, 85° horizontal FOV and lateral offset 0.32 of range. At 16:9 this puts the contact near (32%, 62%). Keep the funnel silver and windblown. Scale the water spray with the same circulation and blend at the shoreline. Protect sight lines where towers and bridge cables could hide the contact. Use material variation, exposed roof members, illuminated windows and overlapping pools of warm light on wet ground.
 
+Separate city fabric, damaged lots and river rendering into actors created exclusively in the district world. Batch repeated mesh pieces by shape, finish and circuit. Drive wet surfaces, structural detail, glows and reflected light from original cooked graphs, keeping a separate low-cost setting on key G. Share a 3 m ground elevation above the zero-height water and a raised deck profile. Use the live car path for street alignment. Disable contact blockers only in presentation and keep structures simulated at both settings. Retain previous camera controls and allow title key 3 to return to The Crossing from the river.
+
 Use one shoreline for geometry, storm surface classification and reflection rejection. In metres the center is Y = 137 + 10 sin((X − 60) / 90), with a 62 m half-width. Sample the same function at equal intervals and interpolate between mesh stations for contact and reflections. The bridge deck takes priority over the river for surface classification.
 
 Drive window groups, lamps and river reflections from shared power and vehicle state. Keep battery lighting visible. Prefer a bounded radiance texture for the first river pass. For surface height zero, intersect the line between the eye and each mirrored source with the water plane. Reject land hits and break up highlights with world-anchored ripples. For an eye at (−212.34, 96, 242.71), the lamp at (60, 134, 9) should reflect near (50.26, 132.64). The inland lamp at (60, 48, 10) should have no water highlight. A 512×128 BGRA8 update costs 256 KiB. Reuse resources and keep upload memory valid through render completion. Pure screen-space reflections lose sources behind the camera. A planar capture adds a second view. Compare costs against the measured baseline before increasing reflections or geometry.
+
+### Visibility and replay coverage
+
+The first packaged view exposed two weaknesses. Lit offices occupied much of each tower face, obscuring the road and HUD. Group office lights by floor and vary the facade, soften the edges behind the readouts and repeat the exposure check at both zoom limits. From (80, 137) looking back across the river, the camera ray also intersected the raised roadbed. Cut away spans, railings, piers and stays by their actual extents while keeping the driving surface under an on-deck tornado. Sweep the visible instances from both sides in the packaged check.
+
+Extend the four quality and zoom comparisons to the full 21,600 steps. The first 72 seconds contain the attack, but traffic can still change after that. Preserve a reference for every step only in the isolated test process, then release it. Reset before the first scripted interval so the preceding retry test cannot consume the start of the route. Check direct, east, west, late transfer, waterfront and glancing recovery through expiry. A shutter that stalls before the east-first win can still finish closing as the timer runs out.
+
+## Capture and measurement
+
+Record a 72-second full circuit with the packaged player camera. Advance the engine at 60 Hz and retain alternate frames at native 1280×720. Keep the full fixed-step route, including the power race and the attack after the warehouse win. Film continuously through zoom, bridge and collapse. Log the maximum consecutive camera distance ratio, steering and visibility of the ground contact. Check apparent obstruction on the frames as well. Projection into the viewport alone cannot establish visibility.
+
+Use a separate uncaptured run for performance. Compare three alternating runs at each quality setting with native resolution and an uncapped frame rate. Replay identical scripted steering and zoom, using two 120 Hz model ticks per displayed frame. Sample a warehouse collapse and the river crossing with transfer in progress. Exclude loading, staging jumps, resets and warmup from measurement. Report observed wall time per frame, game and render timings, delayed GPU readings, memory and simulation tick range. Treat the previous district's workshop workload as context, since it has different geometry and destruction. Capture elapsed time includes screenshot encoding and is unsuitable for frame budgets.
 
 ## Risks / Trade-offs
 

@@ -53,10 +53,11 @@ $stage = Join-Path $env:TEMP ("WindTest-" + [guid]::NewGuid())
 ./Tools/Build-WindTest.ps1 -EngineRoot $env:UE_ROOT -Archive $stage
 ./Tools/Test-WindTest.ps1 -Package "$stage/Windows"
 ./Tools/Test-WindTest.ps1 -Package "$stage/Windows" -Resolution 1920x1080 -Audio
+./Tools/Test-WindTest.ps1 -Package "$stage/Windows" -Divide
 ./Tools/Test-StormPhysics.ps1 -Package "$stage/Windows"
 ```
 
-For a local silent gameplay recording, set `FFMPEG` to the path of a Windows FFmpeg executable with libx264. Use the v5 launcher from this revision. The recorder needs space for 360 full-size PNGs in a fresh profile. It prints the path to `Saved/Crossing.mp4` after checking the decoded frames.
+For a local silent gameplay recording, set `FFMPEG` to the path of a Windows FFmpeg executable with libx264. Use the v6 launcher from this revision. The recorder needs space for 360 full-size PNGs in a fresh profile. It prints the path to `Saved/Crossing.mp4` after checking the decoded frames.
 
 ```powershell
 ./Tools/Record-StormFootage.ps1 -Package "$stage/Windows" -FFmpeg $env:FFMPEG

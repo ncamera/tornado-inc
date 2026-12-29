@@ -4,12 +4,17 @@
 #include "GameFramework/GameModeBase.h"
 #include "GameFramework/PlayerController.h"
 #include "StormMixer.h"
+#include "DivideView.h"
 #include "StormRoofLoad.h"
 #include "StormRescue.h"
 #include "StormJourneyFilm.h"
 #include "StormController.generated.h"
 
 struct FStormTimings;
+class ADivideCity;
+class ADivideFleet;
+class ADivideLots;
+class ADivideRiver;
 class AStormStreet;
 class AStormVortex;
 class AStormEvacuation;
@@ -57,6 +62,10 @@ public:
     FString CaptionLine;
     FString RewardLine;
     bool bCrossing = true;
+    bool bDivide = false;
+    bool bHighDetail = true;
+    const Divide::FRun& District() const { return RiverRun; }
+    float CameraZoom() const { return Zoom; }
     bool bWide = false;
     bool bSlow = false;
     bool bSecondVisit = false;
@@ -83,6 +92,22 @@ public:
 private:
     UPROPERTY()
     TObjectPtr<AStormStreet> Street;
+    UPROPERTY()
+    TObjectPtr<ADivideCity> City;
+    UPROPERTY()
+    TObjectPtr<ADivideLots> Lots;
+    UPROPERTY()
+    TObjectPtr<ADivideFleet> Fleet;
+    UPROPERTY()
+    TObjectPtr<ADivideRiver> River;
+
+    Divide::FRun RiverRun;
+    TArray<FDivideLight> Reflections;
+    bool bTravelPending = false;
+    void TravelTo(const TCHAR* DistrictOption);
+    void StepRiver(double Seconds, const FVector2D& Move);
+    void FrameRiver(float Dt);
+    void PlaceRiverScene();
     UPROPERTY()
     TObjectPtr<AStormVortex> Vortex;
     UPROPERTY()
@@ -131,6 +156,11 @@ private:
 
     void RunChecks();
     void QueueCheckInput();
+    bool bRiverCheck = false;
+    bool bReferencePass = false;
+    TSharedPtr<struct FDivideParity> RiverParity;
+    void QueueRiverInput();
+    void RunRiverChecks();
     void RunCrossingChecks();
     void RunFeedbackChecks(float RealStep);
     void RunRescueChecks(int32 Frame);

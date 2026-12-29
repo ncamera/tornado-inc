@@ -18,7 +18,7 @@ namespace StormAudio
 
     int32 Priority(EStormCue Cue)
     {
-        if (Cue == EStormCue::Reward) return 5;
+        if (Cue == EStormCue::Reward || Cue == EStormCue::Breaker || Cue == EStormCue::Energize || Cue == EStormCue::Latch) return 5;
         if (Cue == EStormCue::Support || Cue == EStormCue::Frame) return 4;
         if (Cue == EStormCue::Roof) return 3;
         if (Cue == EStormCue::Fastener) return 2;
@@ -37,6 +37,9 @@ namespace StormAudio
             case EStormCue::MetalImpact: return .65f;
             case EStormCue::WoodImpact: return .32f;
             case EStormCue::Prop: return .39f;
+            case EStormCue::Breaker: return .63f;
+            case EStormCue::Energize: return .92f;
+            case EStormCue::Latch: return .72f;
             case EStormCue::Reward: return .36f;
             default: return 0.f;
         }
@@ -174,6 +177,20 @@ float FStormMixer::FVoice::Next()
         case EStormCue::Prop:
             Output = .52f * N * FMath::Exp(-39.f * T)
                    + .32f * FMath::Sin(A * (155.f - 120.f * T)) * FMath::Exp(-14.f * T);
+            break;
+        case EStormCue::Breaker:
+            Output = (.56f * Edge + .46f * Mid) * (Burst(T, 0.f, 46.f) + .63f * Burst(T, .055f, 70.f))
+                   + (.38f * FMath::Sin(A * (120.f - 66.f * T)) + .53f * Bass) * Burst(T, .015f, 6.7f);
+            break;
+        case EStormCue::Energize:
+            Output = .35f * N * Burst(T, 0.f, 63.f) + .17f * N * Burst(T, .10f, 74.f)
+                   + (.27f * FMath::Sin(A * 120.f + Mid * .35f) + .14f * FMath::Sin(A * 240.f)) *
+                      FMath::SmoothStep(0.f, .22f, T) * Burst(T, .11f, 4.8f);
+            break;
+        case EStormCue::Latch:
+            Output = (.47f * Mid + .14f * FMath::Sin(385.f * A)) *
+                (Burst(T, 0.f, 35.f) + Burst(T, .12f, 39.f) + Burst(T, .24f, 39.f))
+                + (1.1f * Bass + .25f * FMath::Sin(94.f * A)) * Burst(T, .34f, 12.f);
             break;
         case EStormCue::Reward:
         {

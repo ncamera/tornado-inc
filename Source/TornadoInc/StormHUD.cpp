@@ -105,8 +105,9 @@ namespace StormInstruments
             Actions += TEXT("       Q   Quit");
             Label(X, Y, Actions, 15.f, Mist);
             Label(X, Y + 44.f, Run.bReady ?
-                  (Run.bCrossing ? TEXT("TAB    Switch to Wind Test") : TEXT("TAB    Switch to The Crossing")) :
-                  TEXT("TAB    Return to title"), 15.f, Amber);
+                  (Run.bDivide ? TEXT("TAB   Wind Test      /      3   The Crossing") :
+                   Run.bCrossing ? TEXT("TAB   Wind Test      /      3   The Divide") : TEXT("TAB   The Crossing      /      3   The Divide")) :
+                  TEXT("TAB    Return to title"), 15.f, Amber, true, false, 548.f);
             if (Run.bReady || Run.bSuspended)
             {
                 Label(X, Y + 88.f, TEXT("C    Comfort & audio"), 16.f, White);
@@ -154,6 +155,48 @@ namespace StormInstruments
             Label(X, Y + 282.f, TEXT("Up / Down   Select      Left / Right   Adjust"), 16.f, Mist);
             Label(X, Y + 326.f, TEXT("Enter   Cycle      Esc / C   Back"), 16.f, White);
             Label(X, Y + 375.f, TEXT("Changes save automatically."), 15.f, Amber);
+        }
+
+        FString ShutterStatus() const
+        {
+            const auto& D = Run.District().Damage;
+            return D.Latched ? FString(TEXT("Shutters locked")) :
+                FString::Printf(TEXT("Shutters %s     %.1f s"), D.EastPowered ? TEXT("closing") : TEXT("stalled"),
+                    (D.ShutterDuration - D.ShutterTicks) * Divide::Dt);
+        }
+
+        void RiverMenu(float X, float Y) const
+        {
+            const auto& District = Run.District();
+            const auto& D = District.Damage;
+            Label(X, Y - 331.f, CheckpointTitle(TEXT("TORNADO INC")), 16.f, Amber);
+            Label(X, Y - 260.f, Run.bReady ? TEXT("THE DIVIDE") : Run.bSuspended ? TEXT("PAUSED") :
+                D.Won() ? TEXT("GOAL MET") : TEXT("TIME UP"), 49.f, White, true, true, 542.f);
+            if (!Run.bReady)
+            {
+                Label(X, Y - 190.f, FString::Printf(TEXT("%d PTS     /     %d WAREHOUSES     /     %d WINGS"),
+                    D.Score, D.Warehouses, D.Wings), 17.f, White, true, false, 515.f);
+                Label(X, Y - 149.f, FString::Printf(TEXT("%d of 72 sheltered     /     %s"),
+                    Run.Sheltered, *ShutterStatus()), 16.f, Mist, true, false, 510.f);
+            }
+            else
+            {
+                Label(X, Y - 190.f, TEXT("Topple 6 warehouses or both yard wings."), 19.f, White, true, false, 522.f);
+                Label(X, Y - 149.f, TEXT("Three minutes. Two banks. One reserve."), 16.f, Mist, true, false, 510.f);
+            }
+            Rect(X - 250.f, Y - 109.f, 500.f, 1.f, Mist.CopyWithNewOpacity(.35f));
+            Label(X, Y - 70.f, Run.bFinished && !D.Won() ? TEXT("TRY A DIFFERENT APPROACH") :
+                TEXT("THE TRANSFER WINDOW"), 16.f, Amber);
+            Label(X, Y - 26.f, TEXT("Sweep slowly down the warehouse street."), 17.f, White, true, false, 518.f);
+            Label(X, Y + 11.f, TEXT("Focus on the east feeder to stall the shutters."), 17.f, White, true, false, 538.f);
+            Label(X, Y + 48.f, TEXT("Break both feeders within 19 s to keep power off."), 17.f, White, true, false, 554.f);
+            Label(X, Y + 108.f, TEXT("WASD   Move     /     F   Width     /     SHIFT   Slow"), 15.f, Mist, true, false, 512.f);
+            Label(X, Y + 147.f, Run.bHighDetail ? TEXT("Wheel   Zoom     /     G   Detail HIGH") :
+                TEXT("Wheel   Zoom     /     G   Detail LOW"), 15.f, Mist, true, false, 512.f);
+            Rect(X - 225.f, Y + 188.f, 450.f, 60.f, Amber);
+            Label(X, Y + 218.f, Run.bReady ? TEXT("ENTER   START RUN") :
+                Run.bSuspended ? TEXT("ESC   RESUME") : TEXT("R   RETRY"), 16.f, Ink, true, true);
+            MenuFooter(X, Y + 283.f, Run.bSuspended);
         }
 
         void CrossingMenu(float X, float Y) const
@@ -253,6 +296,11 @@ namespace StormInstruments
                 ComfortMenu(X, Y);
                 return;
             }
+            if (Run.bDivide)
+            {
+                RiverMenu(X, Y);
+                return;
+            }
             if (Run.bCrossing)
             {
                 CrossingMenu(X, Y);
@@ -322,7 +370,7 @@ namespace StormInstruments
             const float Y = H - 60.f;
             constexpr float Sweep = 128.f;
             constexpr int32 Count = 40;
-            const float Wind = FMath::Clamp(Run.WindKph / (Run.bCrossing ? 340.f : 300.f), 0.f, 1.f);
+            const float Wind = FMath::Clamp(Run.WindKph / (Run.bCrossing || Run.bDivide ? 340.f : 300.f), 0.f, 1.f);
             const auto Tick = [&](float Fraction, float Inner, float Outer, float Weight, FLinearColor Tint)
             {
                 const float Angle = FMath::DegreesToRadians(206.f + Sweep * Fraction);
@@ -569,6 +617,91 @@ namespace StormInstruments
             }
         }
 
+        void RiverInstruments() const
+        {
+            const auto& World = Run.District();
+            const auto& D = World.Damage;
+            const float Mid = W * .5f;
+            const float Right = W - 229.f;
+            if (!Run.bHighContrast)
+            {
+                // Soften bright facades behind the indicators without hiding the road.
+                for (int I = 0; I < 32; ++I)
+                {
+                    const float T = float(I) / 32.f;
+                    const auto Shade = Ink.CopyWithNewOpacity(.77f * (1.f - FMath::SmoothStep(.25f, 1.f, T)));
+                    Rect(0, I * 7.f, W, 7.2f, Shade);
+                    Rect(0, H - (I + 1) * 6.f, W, 6.2f, Shade);
+                }
+            }
+            if (Run.bHighContrast)
+            {
+                Rect(18, 12, 410, 120, Ink);
+                Rect(W - 438, 12, 420, 146, Ink);
+                Rect(Mid - 120, 12, 240, 70, Ink);
+                Rect(18, H - 198, 290, 180, Ink);
+                Rect(W - 323, H - 143, 304, 125, Ink);
+                Rect(Mid - 275, H - 141, 550, 125, Ink);
+            }
+            Timer();
+            Captions(Mid, 112.f);
+            WindGauge();
+            Label(37, 39, D.Won() ? TEXT("GOAL MET    /    KEEP SCORING") :
+                TEXT("WAREHOUSES  OR  BOTH YARD WINGS"), 15, Amber, false, false, 379);
+            Label(37, 76, D.Warehouses >= 6 ?
+                  FString::Printf(TEXT("%d warehouses down     %d/2 wings"), D.Warehouses, D.Wings) :
+                  FString::Printf(TEXT("%d/6 warehouses     %d/2 wings"), D.Warehouses, D.Wings),
+                19, White, false, false, 379);
+            Label(37, 111, FString::Printf(TEXT("%d safe    %d moving    %d waiting"), Run.Sheltered, Run.Passengers,
+                Run.Waiting), 14, Mist, false, false, 379);
+            Label(Right, 35, FString::Printf(TEXT("WEST %s     /     EAST %s"),
+                D.WestPowered ? TEXT("ON") : TEXT("OFF"), D.EastPowered ? TEXT("ON") : TEXT("OFF")), 16, Amber);
+            const FString Supply = D.Reserve == Divide::EReserve::Pending
+                ? FString::Printf(TEXT("Transfer in %.1f s"), (D.TransferDeadline - World.Tick) * Divide::Dt)
+                : D.Reserve == Divide::EReserve::Locked ? TEXT("Reserve lost") :
+                  D.Reserve == Divide::EReserve::Restored ? TEXT("Reserve online") : TEXT("Reserve ready");
+            Label(Right, 71, Supply, 17, White, true, false, 387);
+            Label(Right, 104, ShutterStatus(), 16, Mist, true, false, 387);
+            Label(Right, 137, D.BridgeHazard && D.NorthHazard ? TEXT("BOTH EXITS CLOSED") :
+                D.BridgeHazard ? TEXT("BRIDGE CLOSED") : D.NorthHazard ? TEXT("NORTH ROAD CLOSED") :
+                TEXT("BOTH EXITS OPEN"), 14, White, true, false, 389);
+            if (Run.CameraZoom() > .52f)
+            {
+                for (int Site : {Divide::WestFeeder, Divide::EastFeeder, Divide::FirstWing, Divide::FirstWing + 1})
+                {
+                    if (D.Structures[Site].Stage == 2) continue;
+                    FVector2D Spot;
+                    if (!Run.ProjectWorldLocationToScreen(DivideView::Contact(Divide::Sites[Site]) + FVector(0, 0, 1740), Spot, true))
+                        continue;
+                    Spot /= Scale;
+                    if (Spot.X < 70 || Spot.X > W - 70 || Spot.Y < 200 || Spot.Y > H - 178) continue;
+                    const bool bPower = Site < Divide::FirstWing;
+                    const float X = float(Spot.X), Y = float(Spot.Y);
+                    Rect(X - 36, Y - 14, 72, 28, Ink.CopyWithNewOpacity(.84f));
+                    Label(X, Y, bPower ? (Site == Divide::WestFeeder ? TEXT("W PWR") : TEXT("E PWR")) :
+                        (Site == Divide::FirstWing ? TEXT("A") : TEXT("B")), 12, bPower ? Amber : White, true, false, 66);
+                }
+            }
+            if (!Run.StressLabel.IsEmpty())
+            {
+                Label(Mid, H - 107, FString::Printf(TEXT("%s    %d%%"), *Run.StressLabel, FMath::FloorToInt(100.f * Run.Stress)),
+                    16, White, true, false, 492);
+                Rect(Mid - 177, H - 83, 354, 6, Ink);
+                Rect(Mid - 177, H - 83, Run.Stress * 354, 6, Amber);
+            }
+            else if (Run.TimeLeft > 165.f)
+                Label(Mid, H - 98, TEXT("Sweep the waterfront or focus on E PWR."), 16, White, true, false, 510);
+            Label(Mid, H - 45, FString::Printf(TEXT("F  %s     /     SHIFT  %s     /     G  %s%s"),
+                Run.bWide ? TEXT("WIDE") : TEXT("FOCUSED"), Run.bSlow ? TEXT("ON") : TEXT("SLOW"),
+                Run.bHighDetail ? TEXT("HIGH") : TEXT("LOW"), Run.bMuted ? TEXT("     MUTE") : TEXT("")),
+                15, Amber, true, false, 510);
+            const float Pulse = Run.bReducedMotion ? 0.f : FMath::Clamp(1.f - Run.LastHitAge / .45f, 0.f, 1.f);
+            Label(W - 168, H - 94, FString::Printf(TEXT("%d PTS"), D.Score), 25.f + 3 * Pulse,
+                FMath::Lerp(White, Amber, Pulse), true, false, 268.f);
+            Label(W - 168, H - 48, D.Chain > 0 ? FString::Printf(TEXT("x%d CHAIN   %.1f s"), D.Chain, Run.ChainLeft)
+                : FString(TEXT("CHAIN READY")), 17, D.Chain > 0 ? Amber : Mist, true, false, 268);
+        }
+
         void InstrumentShading() const
         {
             const float Mid = W * .5f;
@@ -601,6 +734,7 @@ namespace StormInstruments
                 Rect(0.f, 4.f * I, W, 4.f, Shade);
                 Rect(0.f, H - 6.f * (I + 1), W, 6.f, Shade);
             }
+            if (Run.bDivide) { RiverInstruments(); return; }
             if (Run.bCrossing) AerialRoute();
             InstrumentShading();
             Timer();
