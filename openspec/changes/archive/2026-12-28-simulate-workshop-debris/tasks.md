@@ -10,4 +10,4 @@
 
 - [x] 2.1 Run paired 1080p replay trials, inspect release and landing frames, record budgets and tune observed problems.
 - [x] 2.2 Rerun offline regressions, profile isolation and audio checks. Review the entire change, fix findings and validate.
-- [ ] 2.3 Verify the new checkpoint from its permanent path, report play instructions and preserve earlier builds.
+- [x] 2.3 Verify the new checkpoint from its permanent path, report play instructions and preserve earlier builds.
