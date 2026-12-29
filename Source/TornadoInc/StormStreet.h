@@ -4,6 +4,7 @@
 #include "GameFramework/Actor.h"
 #include "StormEvent.h"
 #include "StormRoofLoad.h"
+#include "StormStorefront.h"
 #include "StormStreet.generated.h"
 
 class UInstancedStaticMeshComponent;
@@ -44,6 +45,8 @@ protected:
     virtual void BeginPlay() override;
 
 private:
+    friend class AStormController; // Packaged regression checks inspect the rendered assemblies.
+
     struct FPiece
     {
         UInstancedStaticMeshComponent* Mesh;
@@ -51,6 +54,8 @@ private:
         FTransform Original;
         FTransform Pose = Original;
         bool bOccluded = false;
+        bool bStrap = false;
+        StormStorefront::FPart Part;
         EStormCue ImpactCue = EStormCue::WoodImpact;
     };
 
@@ -61,7 +66,8 @@ private:
         bool bHidden = false;
         FVector Eave = FVector::ZeroVector;
         double ShopHeight = 0.;
-        int32 StrapStart = INDEX_NONE;
+        StormStorefront::FSite Site{};
+        int32 FirstBay = INDEX_NONE;
         int32 Support = 0;
         int32 Stage = 0;
         float Stress = 0;
@@ -143,7 +149,9 @@ private:
     void Chatter(float Stress, float Excess, float& Next, const FVector& Location);
     void Contact(EStormCue Cue, const FVector& Location, float Speed);
     void StepStructures(float Dt, const FVector& Ground, float Radius, float Power);
-    void RenderBlock(const FBlock& Block);
+    using FDirtyMeshes = TSet<UInstancedStaticMeshComponent*>;
+    void RenderBlock(const FBlock& Block, FDirtyMeshes& Changed);
+    void RenderPiece(const FBlock& Block, const FPiece& Piece, FDirtyMeshes& Changed);
     void AnimateDamage(FBlock& Block, float Dt);
 
     void Place(FVector Center, FVector Size, uint32 Color, FRotator Rotation = FRotator::ZeroRotator,

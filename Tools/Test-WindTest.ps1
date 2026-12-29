@@ -78,6 +78,9 @@ foreach ($end in 'West','East') {
     $expected += 'muted clip flex','loaded clip pause','directional tear','clip zoom and credit'
 }
 $expected += 'clip retry'
+$expected += 'eleven sectional storefronts','bounded storefront rubble','storefront cadence','storefront first lift',
+             'storefront tear source','storefront pause','exposed shop joists','full size wall fold',
+             'storefront zoom and credit','storefront retry and straps'
 $actual = [regex]::Matches($log, 'StormCheck PASS ([^\r\n]+)') | ForEach-Object { $_.Groups[1].Value }
 if (($actual -join '|') -cne ($expected -join '|')) { throw "Unexpected checks $actual" }
 $frames = 'Ready','Pursuit','MainStreet','Oblique','Aerial','Paused','Results','Impact','GoalMet','Obstruction','Pole',
@@ -85,6 +88,9 @@ $frames = 'Ready','Pursuit','MainStreet','Oblique','Aerial','Paused','Results','
           'Restored','Close','CloseLift','CloseTear','Comfort','CaptionLift','CaptionPause','ComfortAerial','CaptionReward'
 $frames += 'Boarding','BusClose','RunToCover','ShelterRoute','Bypass'
 $frames += 'WestClips','WestHinge','WestPeel','EastClips','EastHinge','EastPeel'
+foreach ($shop in 'ShopLow','ShopTall') {
+    foreach ($view in 'Intact','Lift','Open','Fold','Rubble') { $frames += "$shop$view" }
+}
 $launch[0] = '-CheckResume'
 Invoke-OfflineCheck
 $result = Get-Content -Raw -LiteralPath (Join-Path $profilePath 'Saved/WindTest.txt')

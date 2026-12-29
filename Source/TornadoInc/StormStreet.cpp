@@ -320,59 +320,15 @@ void AStormStreet::BuildShop(double X, double Y, double Width, double Height, ui
     }
     Block.Obstacles.Add(Obstacle({X, Y, Height * .5}, {Width, 1800, Height}, false));
     Block.Obstacles.Last()->ComponentTags.Add(TEXT("StormShop"));
-    auto Part = [&](double DX, double DY, double Z, FVector Dimensions, uint32 Finish, double Slope = 0.)
+    Block.Site = {{X, Y, 0.}, Width, Height, Side};
+    StormStorefront::Build(Block.Site, Color, [&](const StormStorefront::FPart& Part, FVector Center,
+                                                 FVector Size, uint32 Finish, FRotator Rotation, bool bStrap)
     {
-        Place({X + DX, Y + Side * DY, Z}, Dimensions, Finish,
-              FRotator(0, 0, Side * Slope), Box, &Block.Pieces);
-    };
-    Part(0, 0, Height * .5 - 9, {Width, 1800, Height + 18}, Color);
-    Part(0, 0, 26, {Width + 12., 1810, 54}, Iron);
-    {
-        Part(0, 0, Height, {Width + 35., 1835, 38}, Bone);
-        Part(0, 0, Height + 22., {Width - 56., 1740, 10}, Iron);
-        Part(Width * .26, 260, Height + 86., {270, 245, 120}, Tin);
-        Part(Width * .26, 260, Height + 147., {209, 180, 6}, Iron);
-        Part(0, -915, 186, {Width - 115., 36, 275}, Glass);
-        for (int32 J = -3; J <= 3; ++J)
-        {
-            const double DX = J * Width * .135;
-            Part(DX, -943, 175, {16, 25, 350}, Bone);
-            if (Height > 650.)
-            {
-                Part(DX, -908, 565, {139, 20, 218}, Bone);
-                Part(DX, -923, 565, {119, 17, 194}, Glass);
-                Part(DX, -934, 584, {122, 6, 8}, Bone);
-            }
-        }
-        Part(0, -937, 137, {149, 32, 270}, Wood);
-        Part(0, -957, 155, {119, 14, 185}, Glass);
-        const uint32 Canvas = Height > 650. ? (X > 0 ? 0x38554d : Rust) : (Y > 0 ? 0x4b5562 : 0x90552c);
-        const double Span = Width - 70.;
-        Part(0, -1003, 343, {Span, 214, 21}, Canvas, -12.);
-        Part(0, -1104, 305, {Span, 12, 40}, Canvas);
-        for (int32 Rib = -5; Rib <= 5; ++Rib)
-        {
-            const double DX = Rib * Span / 11.;
-            Part(DX, -1003, 355, {Height > 650. ? 9. : 54., 214, 3}, Bone, -12.);
-            Part(DX, -1111, 305, {Height > 650. ? 9. : 54., 3, 40}, Bone);
-        }
-        for (int32 S : {-1, 1})
-        {
-            Part(S * (Width * .5 - 34.), -919, Height * .5, {39, 52, Height}, Bone);
-            Part(S * (Width * .5 - 54.), -951, Height * .5, {12, 12, Height}, Iron);
-            Part(S * Width * .28, -939, 261, {Width * .39, 16, 9}, Bone);
-            Part(S * Width * .28, -936, 46, {Width * .39, 56, 12}, Bone);
-        }
-        Part(0, -943, 385, {Width - 25., 98, 19}, Bone);
-    }
-    Block.StrapStart = Block.Pieces.Num();
-    for (int32 S : {-1, 1})
-    {
-        const double DX = S * Width * .43;
-        Part(DX, -963, Height * .5, {47, 19, Height}, Iron);
-        Part(DX, -965, Height - 72., {62, 23, 86}, 0xffbf35);
-        Part(DX, -485, Height + 40, {47, 1010, 16}, Iron);
-    }
+        Place(Center, Size, Finish, Rotation, Box, &Block.Pieces);
+        FPiece& Piece = Block.Pieces.Last();
+        Piece.Part = Part;
+        Piece.bStrap = bStrap;
+    });
 }
 
 void AStormStreet::BuildOutskirts()
@@ -601,6 +557,7 @@ void AStormStreet::ResetStreet()
 void AStormStreet::UpdateOcclusion(const FVector& Eye, const FVector& Ground)
 {
     Dressing->UpdateDressing(DistrictTime, Eye, Ground);
+    FDirtyMeshes Changed;
     for (FBlock& Block : Blocks)
     {
         if (Block.ShopHeight > 0.) UpdateObstacles(Block);
@@ -611,19 +568,28 @@ void AStormStreet::UpdateOcclusion(const FVector& Eye, const FVector& Ground)
         }
         if (Block.Stage > 0)
         {
-            // After failure, the intact building envelope no longer describes
-            // rubble or airborne panels. Clip only the pieces crossing the view.
-            bool bRefresh = Block.bPoseDirty;
+            // Evaluate the latest pose once, after simulation substeps. Clip individual
+            // moving pieces because the original building bounds are no longer valid.
             for (FPiece& Piece : Block.Pieces)
             {
+                if (Piece.bStrap && !bReinforced) continue;
+                bool bRefresh = Block.bPoseDirty;
+                if (bRefresh && Block.ShopHeight > 0.)
+                {
+                    const FTransform Pose = StormStorefront::Pose(Block.Site, Piece.Part, Piece.Original,
+                        Block.FirstBay, Block.PeelTime, Block.FallTime);
+                    bRefresh = Block.bHidden || !Pose.Equals(Piece.Pose);
+                    Piece.Pose = Pose;
+                }
                 const FVector A = Piece.Pose.InverseTransformPositionNoScale(Eye);
                 const FVector B = Piece.Pose.InverseTransformPositionNoScale(Ground);
                 const FVector Extent = Piece.Pose.GetScale3D() * 50. + FVector(Piece.bOccluded ? 30. : 18.);
                 const bool bHit = FMath::LineBoxIntersection(FBox(-Extent, Extent), A, B, B - A);
                 bRefresh |= Piece.bOccluded != bHit;
                 Piece.bOccluded = bHit;
+                if (bRefresh) RenderPiece(Block, Piece, Changed);
             }
-            if (bRefresh) RenderBlock(Block);
+            Block.bHidden = false;
             Block.bPoseDirty = false;
             continue;
         }
@@ -631,30 +597,30 @@ void AStormStreet::UpdateOcclusion(const FVector& Eye, const FVector& Ground)
         const bool bCovered = FMath::LineBoxIntersection(Box, Eye, Ground, Ground - Eye);
         if (Block.bHidden == bCovered) continue;
         Block.bHidden = bCovered;
-        RenderBlock(Block);
+        RenderBlock(Block, Changed);
     }
+    for (auto* Mesh : Changed) Mesh->MarkRenderStateDirty();
 }
 
-void AStormStreet::RenderBlock(const FBlock& Block)
+void AStormStreet::RenderBlock(const FBlock& Block, FDirtyMeshes& Changed)
 {
-    // Visibility never writes to the simulation pose. Preserve a cutaway footprint
-    // under the funnel so a hidden building doesn't become an empty lot.
-    for (int32 I = 0; I < Block.Pieces.Num(); ++I)
+    for (const FPiece& Piece : Block.Pieces) RenderPiece(Block, Piece, Changed);
+}
+
+void AStormStreet::RenderPiece(const FBlock& Block, const FPiece& Piece, FDirtyMeshes& Changed)
+{
+    // Keep the foundation visible under a cutaway. Never alter the simulated transform.
+    FTransform Pose = Piece.Pose;
+    const bool bDisabled = (Block.bSupportsOnly && !bInCrossing) || (Piece.bStrap && !bReinforced);
+    const bool bFloor = bInCrossing && Block.ShopHeight > 0. && Piece.Part.Role == StormStorefront::ERole::Base;
+    if (bDisabled || (!bFloor && (Block.Stage > 0 ? Piece.bOccluded : Block.bHidden)))
     {
-        const FPiece& Piece = Block.Pieces[I];
-        FTransform Pose = Piece.Pose;
-        const bool bDisabled = (Block.bSupportsOnly && !bInCrossing) ||
-            (Block.StrapStart != INDEX_NONE && I >= Block.StrapStart && !bReinforced);
-        if (bDisabled || (Block.Stage > 0 ? Piece.bOccluded : Block.bHidden))
-        {
-            const bool bFootprint = bInCrossing && !bDisabled && I == 0 && Block.ShopHeight > 0.;
-            Pose.SetTranslation(FVector(Piece.Original.GetLocation().X, Piece.Original.GetLocation().Y,
-                                        bFootprint ? 1. : -10000.));
-            Pose.SetScale3D(bFootprint ? Piece.Original.GetScale3D() * FVector(1, 1, .005) : FVector(.001));
-            Pose.SetRotation(FQuat::Identity);
-        }
-        Piece.Mesh->UpdateInstanceTransform(Piece.Index, Pose, false, true, true);
+        Pose.SetTranslation(FVector(Piece.Original.GetLocation().X, Piece.Original.GetLocation().Y, -10000.));
+        Pose.SetScale3D(FVector(.001));
+        Pose.SetRotation(FQuat::Identity);
     }
+    Piece.Mesh->UpdateInstanceTransform(Piece.Index, Pose, false, false, true);
+    Changed.Add(Piece.Mesh);
 }
 
 void AStormStreet::ConfigureDistrict(bool bCrossing, bool bStraps)
@@ -673,10 +639,12 @@ void AStormStreet::ConfigureDistrict(bool bCrossing, bool bStraps)
     ElevatorStage = DamageEvents = 0;
     StressLabel.Reset();
     SupportStress = StressFraction = 0;
+    FDirtyMeshes Changed;
     for (FBlock& Block : Blocks)
     {
         if (!Block.Support && !Block.ShopHeight) continue;
         Block.Stage = 0;
+        Block.FirstBay = INDEX_NONE;
         UpdateObstacles(Block);
         Block.NextStrain = Block.Stress = Block.FallTime = Block.PeelTime = 0;
         Block.bPoseDirty = false;
@@ -685,8 +653,9 @@ void AStormStreet::ConfigureDistrict(bool bCrossing, bool bStraps)
             Piece.Pose = Piece.Original;
             Piece.bOccluded = false;
         }
-        RenderBlock(Block);
+        RenderBlock(Block, Changed);
     }
+    for (auto* Mesh : Changed) Mesh->MarkRenderStateDirty();
 }
 
 FVector AStormStreet::GetSupportTarget() const
@@ -791,6 +760,14 @@ void AStormStreet::StepStructures(float Dt, const FVector& Ground, float Radius,
                     RoofLoad.Failed = Region;
                     RoofLoad.Origin = Ground;
                 }
+                else if (bRoof)
+                {
+                    // Keep one shared resistance. The last gust determines the start
+                    // of the tear, even if the player moves on before it spreads.
+                    const double Width = Block.Site.Width * .25;
+                    Block.FirstBay = FMath::Clamp(FMath::FloorToInt((Ground.X - Center.X) / Width + 2.), 0, 3);
+                    Source.X += (Block.FirstBay - 1.5) * Width;
+                }
                 StepEvents.Add({bRoof ? EStormCue::Roof : EStormCue::Frame, Source});
                 Block.NextStrain = 0.f;
                 Block.Stress = 0;
@@ -838,42 +815,37 @@ void AStormStreet::AnimateDamage(FBlock& Block, float Dt)
         if (bFalling) Block.FallTime = FMath::Min(5.f, Block.FallTime + Dt);
         return;
     }
-    if (bFalling ? Block.FallTime >= 3.f : Block.PeelTime >= 2.5f) return;
-    Block.PeelTime += Dt;
-    if (bFalling) Block.FallTime += Dt;
+    if (Block.ShopHeight > 0.)
+    {
+        if (Block.PeelTime >= 3.f && (!bFalling || Block.FallTime >= 3.f)) return;
+        Block.PeelTime = FMath::Min(3.f, Block.PeelTime + Dt);
+        if (bFalling) Block.FallTime = FMath::Min(3.f, Block.FallTime + Dt);
+        Block.bPoseDirty = true;
+        return;
+    }
+
+    // The elevator continues to use its coarse support-collapse model.
+    if (Block.FallTime >= 3.f) return;
+    Block.FallTime += Dt;
     for (int32 I = 0; I < Block.Pieces.Num(); ++I)
     {
         FPiece& Piece = Block.Pieces[I];
         const FVector Initial = Piece.Original.GetTranslation();
         const double Side = Initial.Y > 0 ? 1. : -1.;
-        const bool bPeel = Block.ShopHeight > 0 && Initial.Z >= Block.ShopHeight;
-        if (!bPeel && !bFalling) continue;
-        const double Time = FMath::Max(0., (bPeel ? Block.PeelTime : Block.FallTime) - .032 * (I % 6));
-        const double Rise = bPeel ? 410. + 40. * (I % 3) : 0.;
+        const double Time = FMath::Max(0., Block.FallTime - .032 * (I % 6));
         const double Drop = FMath::Max(0., Initial.Z - 16.);
-        const double Land = (Rise + FMath::Sqrt(Rise * Rise + 1960. * Drop)) / 980.;
+        const double Land = FMath::Sqrt(Drop / 490.);
         const double T = FMath::Min(Time, Land);
         const double Fraction = Land > 0 ? T / Land : 1.;
         const double Direction = I % 2 ? -1. : 1.;
         FVector P = Initial;
         FVector Size = Piece.Original.GetScale3D();
-        if (bPeel)
-        {
-            P.Y -= Side * 660. * T;
-            P.X += Direction * 220. * T;
-            P.Z += Rise * T - 490. * T * T;
-            Piece.Pose.SetRotation(FRotator(0, Direction * 42. * Fraction,
-                Side * (135. * FMath::Sin(UE_DOUBLE_PI * Fraction) + 6. * Fraction)).Quaternion());
-        }
-        else
-        {
-            P.X += Direction * (50. + (I % 5) * 37.) * Fraction;
-            P.Y += Side * (I % 3 - 1) * 190. * Fraction;
-            const double Crush = FMath::Clamp(490. * T * T / FMath::Max(1., Drop), 0., 1.);
-            Size.Z *= 1. - .91 * Crush;
-            P.Z = FMath::Lerp(Initial.Z, Size.Z * 50. + 4. + (I % 7) * 8., Crush);
-            Piece.Pose.SetRotation(FRotator(Direction * Fraction * 5., Fraction * (I % 7 - 3) * 8., Side * Fraction * 5.).Quaternion());
-        }
+        P.X += Direction * (50. + (I % 5) * 37.) * Fraction;
+        P.Y += Side * (I % 3 - 1) * 190. * Fraction;
+        const double Crush = FMath::Clamp(490. * T * T / FMath::Max(1., Drop), 0., 1.);
+        Size.Z *= 1. - .91 * Crush;
+        P.Z = FMath::Lerp(Initial.Z, Size.Z * 50. + 4. + (I % 7) * 8., Crush);
+        Piece.Pose.SetRotation(FRotator(Direction * Fraction * 5., Fraction * (I % 7 - 3) * 8., Side * Fraction * 5.).Quaternion());
         Piece.Pose.SetTranslation(P);
         Piece.Pose.SetScale3D(Size);
     }

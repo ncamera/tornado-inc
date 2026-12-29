@@ -130,6 +130,7 @@ private:
     void RunFeedbackChecks(float RealStep);
     void RunRescueChecks(int32 Frame);
     void RunFastenerChecks(int32 Frame);
+    void RunStorefrontChecks(int32 Frame);
     double PreviousLift = 0;
     void CheckMixer();
     void RunPhysicsChecks(float Dt);

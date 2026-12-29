@@ -2,7 +2,7 @@
 
 Steer a tornado through a world that rebuilds against your last attack. Pull back from a collapsing roof to pick your next route while the clock keeps running.
 
-**P03.6 · The first loose clip.** Hold the tornado near either end of the red workshop. Rows of metal clips lift, rattle and spring back if you leave. Stay longer and the first row to give way determines where the roof starts peeling. The image below is concept art.
+**P03.7 · Main Street.** Tear a hole in a shop roof and pull back to see the exposed beams. Come back for the frame or carry the storm down the block to keep a chain going. The image below is concept art.
 
 ![The Crossing, close pursuit](concepts/the-crossing.png)
 
@@ -25,6 +25,7 @@ Steer with WASD or the arrows. Turn the camera by dragging with the right mouse 
 
 Try these routes before the three minutes run out.
 
+- **Open a storefront.** Approach the second shop on the left. Focus the wind on the near half of the awning and move back into the street as soon as the roof breaks. Look for the first section to fold away and expose the beams. The walls stay up until you return and finish the frame. On retry, approach the far half of the same awning and compare where the opening starts.
 - **Choose your corner.** In focused mode, approach the red workshop on the right. Hold Shift to line up with its nearest corner. Ease onto the curb and watch the west gauge rise. Pull away when the clips start rattling, then try the far end. A falling gauge means the attachments are recovering. Once the first row fails, the tear keeps spreading. Hold the wind on the frame for the collapse reward. Reinforced straps require a longer attack.
 - **Workshop.** Follow the double yellow line toward the second shop on the right. Stop alongside its red siding, switch to wide wind with F and watch the steel curl away from the roof. Steer toward the curb while the sheets are airborne, then zoom out to watch the exposed frame collapse. Try a second run from a different angle. The 24 sheets and seven trusses can collide with each other, the road and standing storefronts. Impacts produce sounds and captions without extra points.
 - **Three shops.** Tap F for a wide circulation. Hold Shift while steering slowly along the street. Listen for the roof coming off and hold the wind over the exposed frame. A second collapse within ten seconds increases the reward. Keep going for up to triple points.
@@ -69,7 +70,7 @@ The test relaunches the same QA profile to check settings. Supported test sizes 
 
 The physics test uses separate profiles for a functional run and a benchmark. It launches the same sample at a shop before and after collapse, pauses mid-flight, checks solver state and captures four views. The benchmark measures three pairs of 1080p runs. The control uses the workshop's previous analytical trajectories inside the same game. Inspect `Saved/Physics.txt`, `Physics.csv` and `PhysicsSummary.json` in the comparison profile. Pass `-FunctionalOnly` to skip the timed pairs. Use the scripts from the corresponding game revision for older packages.
 
-Collision approximations follow the major beams and the center seam of each strip. They can leave small gaps or clip edges. The bus, pedestrians and fallen sidings are not physical obstacles yet. Other shops and small props still use simplified motion.
+Collision approximations follow the major beams and the center seam of each strip. They can leave small gaps or clip edges. The bus, pedestrians and fallen sidings are not physical obstacles yet. The eleven ordinary shops have staged roof and wall motion. Their standing envelopes block workshop debris. Individual storefront sections follow authored paths and may intersect as they settle. Small props still use simplified motion.
 
 The four native material assets under `Content/Storm` are included in the repository. To regenerate them after changing the recipes in `StormMaterialsCommandlet.cpp`, build the editor module and run the commandlet from the repository root. This replaces those four graphs, including any manual edits. Generated package identifiers can vary.
 

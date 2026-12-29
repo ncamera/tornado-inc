@@ -14,6 +14,19 @@ namespace StormInstruments
     const FLinearColor Ink(0.005f, 0.012f, 0.019f);
     constexpr int32 Challenge = 12;
 
+    FString CheckpointTitle(const TCHAR* Title)
+    {
+        // Match the packaged project version on both title screens and in settings.
+        static const FString Version = []()
+        {
+            FString Value;
+            GConfig->GetString(TEXT("/Script/EngineSettings.GeneralProjectSettings"), TEXT("ProjectVersion"), Value, GGameIni);
+            if (Value.RemoveFromStart(TEXT("0."))) return FString(TEXT("P0")) + Value;
+            return Value;
+        }();
+        return Version.IsEmpty() ? FString(Title) : FString(Title) + TEXT("     /     ") + Version;
+    }
+
     // Use the same font metrics as the runtime Canvas when fitting dynamic labels.
     struct FInstrumentText : FCanvasTextItem
     {
@@ -107,7 +120,7 @@ namespace StormInstruments
             const bool Enabled[] = {Run.bReducedMotion, Run.bCaptions, Run.bHighContrast, Run.bLargeHUD};
             const int32 Levels[] = {Run.WindLevel, Run.DamageLevel, Run.RewardLevel};
             const float Left = X - 284.f;
-            Label(X, Y - 359.f, Run.bSuspended ? TEXT("PAUSED     /     P03.6") : TEXT("TORNADO INC     /     P03.6"), 16.f, Amber);
+            Label(X, Y - 359.f, CheckpointTitle(Run.bSuspended ? TEXT("PAUSED") : TEXT("TORNADO INC")), 16.f, Amber);
             Label(X, Y - 300.f, TEXT("COMFORT & AUDIO"), 41.f, White, true, true, 568.f);
             Label(Left, Y - 235.f, TEXT("DISPLAY"), 14.f, Amber, false);
             Label(Left, Y + 50.f, Run.bMuted ? TEXT("VOLUME     /     MUTED") : TEXT("VOLUME"), 14.f, Amber, false);
@@ -147,7 +160,7 @@ namespace StormInstruments
         {
             const bool bChoice = Run.bFinished && !Run.bSecondVisit;
             const bool bWon = CrossingWon();
-            Label(X, Y - 304.f, Run.bReady ? TEXT("THE CROSSING     /     P03.6") :
+            Label(X, Y - 304.f, Run.bReady ? CheckpointTitle(TEXT("THE CROSSING")) :
                   Run.bSecondVisit ? TEXT("THE CROSSING     /     VISIT 02") :
                   TEXT("THE CROSSING     /     VISIT 01"), 16.f, Amber);
             Label(X, Y - 240.f, Run.bReady ? TEXT("TORNADO INC") :
@@ -245,7 +258,7 @@ namespace StormInstruments
                 CrossingMenu(X, Y);
                 return;
             }
-            Label(X, Y - 240.f, TEXT("WIND TEST     /     P03.6"), 16.f, Amber);
+            Label(X, Y - 240.f, CheckpointTitle(TEXT("WIND TEST")), 16.f, Amber);
             const bool bWon = Run.Broken >= Challenge;
             const FString Heading = Run.bReady ? TEXT("TORNADO INC") :
                 Run.bSuspended ? TEXT("PAUSED") : bWon ? TEXT("GOAL MET") : TEXT("TIME UP");

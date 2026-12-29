@@ -3,6 +3,7 @@
 #include "StormWorkshop.h"
 #include "StormRoofLoad.h"
 #include "Components/AudioComponent.h"
+#include "Components/InstancedStaticMeshComponent.h"
 #include "Sound/SoundWaveProcedural.h"
 #include "StormEvacuation.h"
 #include "Misc/FileHelper.h"
@@ -530,6 +531,11 @@ void AStormController::RunFeedbackChecks(float RealStep)
         if (Frame >= 2035) UKismetSystemLibrary::QuitGame(this, this, EQuitPreference::Quit, false);
         return;
     }
+    if (Frame >= 2300)
+    {
+        RunStorefrontChecks(Frame - 2300);
+        return;
+    }
     if (Frame >= 2100)
     {
         RunFastenerChecks(Frame - 2100);
@@ -1044,8 +1050,258 @@ void AStormController::RunFastenerChecks(int32 Frame)
             Verify(Groups.Failed == INDEX_NONE && Roof->FirstReleasedLane() == INDEX_NONE &&
                 !Roof->ReleasedPanels() && FMath::Abs(Roof->ClipLiftCm(2)) < .01 &&
                 !Shops && !Score && !Groups.Load[2], TEXT("clip retry"));
-            bMuted = bPreviousMute;
-            CheckFrame = 1984;
+            CheckFrame = 2299;
         }
+    }
+}
+
+void AStormController::RunStorefrontChecks(int32 Frame)
+{
+    using StormStorefront::ERole;
+    auto Verify = [this](bool bPass, const TCHAR* Name)
+    {
+        if (!bPass) ++Failures;
+        RecordCheck(FString::Printf(TEXT("StormCheck %s %s"), bPass ? TEXT("PASS") : TEXT("FAIL"), Name));
+    };
+    auto ShopAt = [this](double X, double Y)
+    {
+        return Street->Blocks.FindByPredicate([=](const auto& Block)
+        {
+            return Block.Eave.Equals(FVector(X, Y, 0.), .01);
+        });
+    };
+    const auto* Low = ShopAt(3780., -1230.);
+    const auto* Tall = ShopAt(1890., 1230.);
+    if (!Low || !Tall)
+    {
+        Verify(false, TEXT("missing storefront"));
+        bMuted = bPreviousMute;
+        CheckFrame = 1984;
+        return;
+    }
+    if (Frame == 0)
+    {
+        int32 Sites = 0;
+        bool bLayout = true, bBounded = true;
+        double Highest = 0.;
+        const FBox UnitCube(FVector(-50.), FVector(50.));
+        for (const auto& Block : Street->Blocks)
+        {
+            if (Block.bWorkshop || !Block.ShopHeight) continue;
+            ++Sites;
+            const auto& Site = Block.Site;
+            int32 Mask = 0, Panels = 0;
+            bool bWall = false, bDeck = false, bStrap = false;
+            for (const auto& Piece : Block.Pieces)
+            {
+                const auto& Part = Piece.Part;
+                bWall |= Part.Role == ERole::Wall;
+                bDeck |= Part.Role == ERole::Deck;
+                bStrap |= Piece.bStrap;
+                if (Part.Role == ERole::Roof && Part.bPrimary)
+                {
+                    ++Panels;
+                    if (Part.Bay >= 0 && Part.Bay < 4 && Part.Row >= 0 && Part.Row < 3)
+                        Mask |= 1 << (4 * Part.Row + Part.Bay);
+                    const FVector Span = Piece.Original.GetScale3D() * 100.;
+                    bLayout &= Span.X <= 480. && Span.Y <= 620. && Span.X > 350. && Span.Y > 550.;
+                }
+                for (int32 Bay = 0; Bay < 4; ++Bay)
+                {
+                    const auto End = StormStorefront::Pose(Site, Part, Piece.Original, Bay, 3.f, 3.f);
+                    const FBox Box = UnitCube.TransformBy(End).ShiftBy(-Site.Center);
+                    Highest = FMath::Max(Highest, Box.Max.Z);
+                    const bool bInside = End.IsValid() && End.GetScale3D().Equals(Piece.Original.GetScale3D()) &&
+                        Box.Min.X >= -Site.Width * .5 - 90. && Box.Max.X <= Site.Width * .5 + 90. &&
+                        Box.Min.Y >= -990. && Box.Max.Y <= 990. && Box.Max.Z < 325. &&
+                        (Part.Role == ERole::Base ? End.Equals(Piece.Original) : Box.Min.Z >= -.01);
+                    if (!bInside && bBounded)
+                        RecordCheck(FString::Printf(TEXT("Rubble bounds site=%s bay=%d part=%s min=%s max=%s"),
+                            *Site.Center.ToString(), Bay, *Piece.Original.GetLocation().ToString(),
+                            *Box.Min.ToString(), *Box.Max.ToString()));
+                    bBounded &= bInside;
+                }
+            }
+            bLayout &= Panels == 12 && Mask == 0xfff && bWall && bDeck && bStrap &&
+                !Block.Pieces.IsEmpty() && Block.Pieces[0].Part.Role == ERole::Base;
+        }
+        RecordCheck(FString::Printf(TEXT("Storefront sites=%d highest rubble cm=%.2f"), Sites, Highest));
+        Verify(Sites == 11 && bLayout, TEXT("eleven sectional storefronts"));
+        Verify(bBounded, TEXT("bounded storefront rubble"));
+
+        bool bCadence = true, bLocal = true, bSpatial = true, bFrozen = true;
+        bool bOpen = true, bFold = true, bLanding = true, bRebuilt = true;
+        for (int32 Fps : {30, 60, 120})
+        {
+            for (int32 Bay : {0, 3})
+            {
+                // Repeat each angle on both sides of the road, including a rebuilt tall shop.
+                for (const auto* Shop : {Low, Tall})
+                {
+                    const bool bStraps = Shop == Tall;
+                    bSecondVisit = bRoofDefense = bStraps;
+                    StartRun();
+                    FMemory::Memzero(CueCounts);
+                    const FVector Attack = Shop->Eave + FVector(Bay == 0 ? -495. : 495., 0., 0.);
+                    Ground = Attack;
+                    const float Dt = 1.f / Fps;
+                    int32 Tick = 0;
+                    bool bSource = false;
+                    while (!Shop->Stage && Tick < 4 * Fps)
+                    {
+                        Simulate(Dt, FVector2D::ZeroVector);
+                        ++Tick;
+                        // At 120 Hz each call is exactly one simulation substep.
+                        if (Fps == 120)
+                            for (const auto& Event : Street->GetStepEvents())
+                                if (Event.Cue == EStormCue::Roof)
+                                    bSource = FMath::Abs(Event.Location.X - Shop->Eave.X -
+                                        (Bay - 1.5) * Shop->Site.Width / 4.) < .01;
+                    }
+                    const double Tear = double(Tick) / Fps;
+                    bCadence &= FMath::Abs(Tear - (bStraps ? 2.14 : .825)) < .04;
+                    bSpatial &= (Fps != 120 || bSource) && CueCounts[int32(EStormCue::Roof)] == 1;
+                    Simulate(.05f - Shop->PeelTime, FVector2D::ZeroVector);
+                    FrameStorm(0.f);
+                    int32 Lifted = 0;
+                    for (const auto& Piece : Shop->Pieces)
+                    {
+                        if (Piece.Part.Role != ERole::Roof || !Piece.Part.bPrimary) continue;
+                        if (Piece.Part.Bay == Bay && Piece.Part.Row == 0)
+                            Lifted += Piece.Pose.GetLocation().Z > Piece.Original.GetLocation().Z + 1.;
+                        else bLocal &= Piece.Pose.Equals(Piece.Original);
+                    }
+                    bLocal &= Shop->FirstBay == Bay && Lifted == 1;
+                    const float Before = TimeLeft;
+                    TArray<FTransform> Held;
+                    for (const auto& Piece : Shop->Pieces) Held.Add(Piece.Pose);
+                    bSuspended = true;
+                    Simulate(.5f, FVector2D::ZeroVector);
+                    FrameStorm(.5f);
+                    bFrozen &= TimeLeft == Before;
+                    for (int32 I = 0; I < Held.Num(); ++I) bFrozen &= Held[I].Equals(Shop->Pieces[I].Pose);
+                    bSuspended = false;
+
+                    Ground = FVector(9700., 0., 0.);
+                    Simulate(4.f, FVector2D::ZeroVector);
+                    FrameStorm(0.f);
+                    int32 Moved = 0;
+                    int32 JoistMask = 0;
+                    double ClearDepth = 1800.;
+                    for (const auto& Piece : Shop->Pieces)
+                    {
+                        if (Piece.bStrap && !bStraps) continue;
+                        // Project each transformed box from the eave toward the rear. A
+                        // raised lid still obscuring the front six metres fails this test.
+                        const FBox Box = UnitCube.TransformBy(Piece.Pose).ShiftBy(-Shop->Eave);
+                        const double Front = Shop->Site.Side > 0. ? Box.Min.Y : -Box.Max.Y;
+                        if (Piece.Part.Role == ERole::Roof)
+                        {
+                            ClearDepth = FMath::Min(ClearDepth, Front);
+                            if (Piece.Part.bPrimary && !Piece.Pose.Equals(Piece.Original)) ++Moved;
+                            continue;
+                        }
+                        bOpen &= Piece.Pose.Equals(Piece.Original);
+                        const int32 Lane = Piece.Part.Bay;
+                        const double Span = Shop->Site.Width * .25;
+                        if (Piece.Part.Role == ERole::Deck && Lane >= 0 && Lane < 4 &&
+                            FMath::Abs(Box.GetCenter().X - (Lane - 1.5) * Span) <= Span * .5 &&
+                            FMath::Abs(Front) < 5. && Box.GetSize().Y >= 590. &&
+                            Box.Max.Z >= Shop->ShopHeight - 5.)
+                            JoistMask |= 1 << Lane;
+                    }
+                    bOpen &= ClearDepth >= 600. && JoistMask == 0xf && Moved >= 8 &&
+                        Shop->Stage == 1 && Shop->FirstBay == Bay && !Shops &&
+                        Street->GetFallenFronts().IsEmpty() && !CueCounts[int32(EStormCue::Reward)];
+                    Ground = Attack;
+                    Tick = 0;
+                    while (Shop->Stage < 2 && Tick < 3 * Fps)
+                    {
+                        Simulate(Dt, FVector2D::ZeroVector);
+                        ++Tick;
+                    }
+                    const double Return = double(Tick) / Fps;
+                    bCadence &= FMath::Abs(Return - 1.16) < .05;
+                    ZoomGoal = 1.f;
+                    Simulate(.55f, FVector2D::ZeroVector);
+                    FrameStorm(.55f);
+                    bool bWallMoved = false;
+                    for (const auto& Piece : Shop->Pieces)
+                    {
+                        bFold &= Piece.Pose.GetScale3D().Equals(Piece.Original.GetScale3D());
+                        if (Piece.Part.Role == ERole::Wall && !Piece.Pose.Equals(Piece.Original)) bWallMoved = true;
+                    }
+                    bFold &= bWallMoved && Shop->Pieces[0].Pose.Equals(Shop->Pieces[0].Original);
+                    Simulate(4.f, FVector2D::ZeroVector);
+                    FrameStorm(2.f);
+                    bLanding &= Zoom > .99f && Shop->Stage == 2 && Shops == 1 &&
+                        Street->GetFallenFronts().Num() == 1 && Street->GetFallenFronts()[0].Equals(Shop->Eave) &&
+                        Score == 1000 + Broken * 100 && CueCounts[int32(EStormCue::Reward)] == 1;
+                    for (const auto& Piece : Shop->Pieces)
+                        if (bStraps || !Piece.bStrap)
+                            bLanding &= Piece.Pose.Equals(StormStorefront::Pose(Shop->Site, Piece.Part, Piece.Original, Bay, 3.f, 3.f));
+                    StartRun();
+                    Street->UpdateOcclusion(FVector(0., 0., 3000.), FVector::ZeroVector);
+                    bRebuilt &= !Shops && !Score && !Shop->Stage && Shop->FirstBay == INDEX_NONE;
+                    for (const auto& Piece : Shop->Pieces)
+                    {
+                        bRebuilt &= Piece.Pose.Equals(Piece.Original);
+                        if (!Piece.bStrap) continue;
+                        FTransform Rendered;
+                        bRebuilt &= Piece.Mesh->GetInstanceTransform(Piece.Index, Rendered) &&
+                            (bStraps ? Rendered.Equals(Piece.Original, .01) : Rendered.GetLocation().Z < -9000.);
+                    }
+                    RecordCheck(FString::Printf(TEXT("Shop fps=%d bay=%d straps=%d tear=%.3f return=%.3f moved=%d clearCm=%.1f joists=%d"),
+                        Fps, Bay, int32(bStraps), Tear, Return, Moved, ClearDepth, JoistMask));
+                }
+            }
+        }
+        Verify(bCadence, TEXT("storefront cadence"));
+        Verify(bLocal, TEXT("storefront first lift"));
+        Verify(bSpatial, TEXT("storefront tear source"));
+        Verify(bFrozen, TEXT("storefront pause"));
+        Verify(bOpen, TEXT("exposed shop joists"));
+        Verify(bFold, TEXT("full size wall fold"));
+        Verify(bLanding, TEXT("storefront zoom and credit"));
+        Verify(bRebuilt, TEXT("storefront retry and straps"));
+    }
+
+    // Compare the two heights from the road. Leave the torn eave between attacks
+    // so the column of dust does not hide the joints in these inspection views.
+    constexpr int32 Sequence = 45;
+    const int32 N = Frame % Sequence;
+    const bool bTall = Frame >= Sequence;
+    const auto& Shop = bTall ? *Tall : *Low;
+    const double Side = Shop.Site.Side;
+    if (N == 0)
+    {
+        bSecondVisit = bRoofDefense = bTall;
+        StartRun();
+    }
+    if (N == 9 || N == 27)
+    {
+        Ground = Shop.Eave + FVector(bTall ? 495. : -495., 0., 0.);
+        Simulate(N == 27 ? 1.16f : bTall ? 2.14f : .825f, FVector2D::ZeroVector);
+    }
+    Ground = FVector(9700., 0., 0.);
+    const float Dt = N == 18 || N == 36 ? 3.f : N >= 27 ? .06f : .02f;
+    Simulate(Dt, FVector2D::ZeroVector);
+    FrameStorm(Dt);
+    Eye = Shop.Site.Center + FVector(-1190., -Side * 2420., 1630.);
+    const FVector Focus = Shop.Site.Center + FVector(0., -Side * 310., Shop.ShopHeight * .48);
+    ViewAngles = (Focus - Eye).Rotation();
+    Street->UpdateOcclusion(Eye, Shop.Eave + FVector(0., -Side * 320., 180.));
+    if (N % 9 == 7)
+    {
+        static const TCHAR* Views[] = {TEXT("Intact"), TEXT("Lift"), TEXT("Open"), TEXT("Fold"), TEXT("Rubble")};
+        const FString Name = FString(bTall ? TEXT("ShopTall") : TEXT("ShopLow")) + Views[N / 9] + TEXT(".png");
+        FScreenshotRequest::RequestScreenshot(FPaths::Combine(FPaths::ScreenShotDir(), Name), true, false);
+    }
+    if (Frame == 2 * Sequence - 1)
+    {
+        ShowMenu(true);
+        StartRun();
+        bMuted = bPreviousMute;
+        CheckFrame = 1984;
     }
 }
