@@ -15,6 +15,7 @@ namespace StormFeedback
         case EStormCue::Frame:
         case EStormCue::Support: return 4;
         case EStormCue::Roof: return 3;
+        case EStormCue::Fastener:
         case EStormCue::Strain: return 2;
         default: return 1;
         }
@@ -24,6 +25,7 @@ namespace StormFeedback
     {
         switch (Cue)
         {
+        case EStormCue::Fastener: return TEXT("ROOF CLIPS FLEXING");
         case EStormCue::Strain: return TEXT("FASTENERS STRAINING");
         case EStormCue::Roof: return TEXT("STEEL ROOF TEARING");
         case EStormCue::Frame: return TEXT("FRAME COLLAPSE");
@@ -92,6 +94,7 @@ void AStormController::TickFeedback(float Step)
 
 void AStormController::Announce(const FStormEvent& Event)
 {
+    if (Event.Cue >= EStormCue::Count) return;
     if (bChecking) ++CueCounts[int32(Event.Cue)];
     if (!bMuted && Speaker) Mixer.Push(Event);
     if (Event.Cue == EStormCue::Reward)
@@ -105,6 +108,8 @@ void AStormController::Announce(const FStormEvent& Event)
     }
     const int32 Rank = StormFeedback::Priority(Event.Cue);
     if (CaptionLeft > .4f && CaptionPriority > Rank) return;
+    // A simultaneous warning from the shop opposite must not erase the specific clip cue.
+    if (CaptionLeft > 1.4f && LastCue == EStormCue::Fastener && Event.Cue == EStormCue::Strain) return;
     const FVector Relative = FRotator(0, Orbit, 0).UnrotateVector(Event.Location - Ground);
     const TCHAR* Side = Relative.Size2D() < 160. ? TEXT("NEAR") :
         FMath::Abs(Relative.Y) > FMath::Abs(Relative.X) * .6 ?

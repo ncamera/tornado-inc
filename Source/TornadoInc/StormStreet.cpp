@@ -606,7 +606,7 @@ void AStormStreet::UpdateOcclusion(const FVector& Eye, const FVector& Ground)
         if (Block.ShopHeight > 0.) UpdateObstacles(Block);
         if (Block.bWorkshop)
         {
-            Workshop->UpdateWorkshop(Block.Stage, Block.PeelTime, Block.FallTime, bReinforced, Eye, Ground);
+            Workshop->UpdateWorkshop(Block.Stage, Block.PeelTime, Block.FallTime, bReinforced, Eye, Ground, RoofLoad);
             continue;
         }
         if (Block.Stage > 0)
@@ -660,6 +660,8 @@ void AStormStreet::RenderBlock(const FBlock& Block)
 void AStormStreet::ConfigureDistrict(bool bCrossing, bool bStraps)
 {
     bInCrossing = bCrossing;
+    RoofLoad = FStormRoofLoad{};
+    ActiveRoofRegion = INDEX_NONE;
     Workshop->ResetWorkshop();
     ContactBuffer.Reset();
     DistrictTime = 0.f;
@@ -709,6 +711,7 @@ void AStormStreet::StepStructures(float Dt, const FVector& Ground, float Radius,
     };
 
     double Nearest = Radius + 180.;
+    ActiveRoofRegion = INDEX_NONE;
     StressLabel.Reset();
     StressFraction = 0.f;
     const double DistanceToPier = FVector::Dist2D(Ground, GetSupportTarget());
@@ -740,14 +743,54 @@ void AStormStreet::StepStructures(float Dt, const FVector& Ground, float Radius,
     {
         if (Block.ShopHeight > 0. && Block.Stage < 2)
         {
-            const double D = FVector::Dist2D(Ground, Block.Eave);
             const bool bRoof = Block.Stage == 0;
             const bool bStrapped = bRoof && bReinforced;
-            const FVector Source = Block.Eave + FVector(0, 0, Block.ShopHeight);
-            const float Excess = Pressure(D) - .6125f * 26.f * 26.f;
             const float Capacity = bStrapped ? 1090.f : bRoof ? 420.f : 590.f;
-            if (Accumulate(Block.Stress, FMath::Min(Excess, 510.f), Capacity))
+            constexpr float Resistance = .6125f * 26.f * 26.f;
+            constexpr float MaxLoad = 510.f;
+            const bool bClips = Block.bWorkshop && bRoof;
+            const FVector Center = Block.Eave + FVector(0, 0, Block.ShopHeight);
+            FVector Source = Center;
+            double D = FVector::Dist2D(Ground, Center);
+            float Excess = Pressure(D) - Resistance;
+            int32 Region = INDEX_NONE;
+            if (Block.bWorkshop)
             {
+                // Clips remember their own exposure. Once the roof gives way, the
+                // common frame takes one load per step from the strongest station.
+                for (int32 I = 0; I < FStormRoofLoad::Regions; ++I)
+                {
+                    const FVector Point = Center + FVector(FStormRoofLoad::Offset(I), 0, 0);
+                    const double Distance = FVector::Dist2D(Ground, Point);
+                    const float Local = Pressure(Distance) - Resistance;
+                    bool bSelect = Distance < D;
+                    if (bClips)
+                    {
+                        float& Load = RoofLoad.Load[I];
+                        Accumulate(Load, FMath::Min(Local, MaxLoad), Capacity);
+                        // Rank actively loaded clips ahead of recovering ones. Resolve
+                        // ties at the pressure cap in favor of the nearer station.
+                        const bool bSameState = (Local > 0.f) == (Excess > 0.f);
+                        bSelect = Region == INDEX_NONE || (bSameState ?
+                            Load > Block.Stress || (Load == Block.Stress && Distance < D) : Local > 0.f);
+                    }
+                    if (!bSelect) continue;
+                    Region = I;
+                    D = Distance;
+                    Source = Point;
+                    Excess = Local;
+                    if (bClips) Block.Stress = RoofLoad.Load[I];
+                }
+            }
+            const bool bFailed = bClips ? Block.Stress >= 1.f :
+                Accumulate(Block.Stress, FMath::Min(Excess, MaxLoad), Capacity);
+            if (bFailed)
+            {
+                if (bClips)
+                {
+                    RoofLoad.Failed = Region;
+                    RoofLoad.Origin = Ground;
+                }
                 StepEvents.Add({bRoof ? EStormCue::Roof : EStormCue::Frame, Source});
                 Block.NextStrain = 0.f;
                 Block.Stress = 0;
@@ -757,12 +800,27 @@ void AStormStreet::StepStructures(float Dt, const FVector& Ground, float Radius,
             }
             else
             {
-                Chatter(Block.Stress, Excess, Block.NextStrain, Source);
-                if (D < Nearest)
+                const bool bWarning = bClips && Excess > 0.f && Block.Stress >= .45f;
+                if (bWarning && DistrictTime >= Block.NextStrain)
                 {
-                    StressLabel = bStrapped ? TEXT("ROOF STRAPS") : bRoof ? TEXT("ROOF") : TEXT("FRAME");
+                    StepEvents.Add({EStormCue::Fastener, Source, Block.Stress});
+                    Block.NextStrain = DistrictTime + FMath::Lerp(.34f, .14f, Block.Stress);
+                }
+                else if (!bClips) Chatter(Block.Stress, Excess, Block.NextStrain, Source);
+                // Keep the stressed group visible between warning pulses even if
+                // another storefront is slightly closer during a wide sweep.
+                if (bWarning || D < Nearest || (bClips && Block.Stress > 0.f && D == Nearest))
+                {
+                    ActiveRoofRegion = bClips ? Region : INDEX_NONE;
+                    if (bClips)
+                    {
+                        static constexpr const TCHAR* Clips[] = {TEXT("WEST CLIPS"), TEXT("CENTER CLIPS"), TEXT("EAST CLIPS")};
+                        static constexpr const TCHAR* Straps[] = {TEXT("WEST STRAPS"), TEXT("CENTER STRAPS"), TEXT("EAST STRAPS")};
+                        StressLabel = bStrapped ? Straps[Region] : Clips[Region];
+                    }
+                    else StressLabel = bStrapped ? TEXT("ROOF STRAPS") : bRoof ? TEXT("ROOF") : TEXT("FRAME");
                     StressFraction = Block.Stress;
-                    Nearest = D;
+                    Nearest = bWarning ? 0. : D;
                 }
             }
         }

@@ -2,7 +2,7 @@
 
 Steer a tornado through a world that rebuilds against your last attack. Pull back from a collapsing roof to pick your next route while the clock keeps running.
 
-**P03.5 · The eye of the storm.** Watch individual roof strips tear and tumble as the storm comes down Main Street. The offset pursuit camera keeps the wet lane in view, then moves continuously to an aerial view for route planning. The image below is concept art.
+**P03.6 · The first loose clip.** Hold the tornado near either end of the red workshop. Rows of metal clips lift, rattle and spring back if you leave. Stay longer and the first row to give way determines where the roof starts peeling. The image below is concept art.
 
 ![The Crossing, close pursuit](concepts/the-crossing.png)
 
@@ -25,6 +25,7 @@ Steer with WASD or the arrows. Turn the camera by dragging with the right mouse 
 
 Try these routes before the three minutes run out.
 
+- **Choose your corner.** In focused mode, approach the red workshop on the right. Hold Shift to line up with its nearest corner. Ease onto the curb and watch the west gauge rise. Pull away when the clips start rattling, then try the far end. A falling gauge means the attachments are recovering. Once the first row fails, the tear keeps spreading. Hold the wind on the frame for the collapse reward. Reinforced straps require a longer attack.
 - **Workshop.** Follow the double yellow line toward the second shop on the right. Stop alongside its red siding, switch to wide wind with F and watch the steel curl away from the roof. Steer toward the curb while the sheets are airborne, then zoom out to watch the exposed frame collapse. Try a second run from a different angle. The 24 sheets and seven trusses can collide with each other, the road and standing storefronts. Impacts produce sounds and captions without extra points.
 - **Three shops.** Tap F for a wide circulation. Hold Shift while steering slowly along the street. Listen for the roof coming off and hold the wind over the exposed frame. A second collapse within ten seconds increases the reward. Keep going for up to triple points.
 - **Grain elevator.** Follow the support marker east past the shops. Focus the core with F if needed and hold it over each of the three supports. Watch the stress gauge. A quick pass gives the structure time to recover.

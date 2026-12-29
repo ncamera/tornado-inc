@@ -107,7 +107,7 @@ namespace StormInstruments
             const bool Enabled[] = {Run.bReducedMotion, Run.bCaptions, Run.bHighContrast, Run.bLargeHUD};
             const int32 Levels[] = {Run.WindLevel, Run.DamageLevel, Run.RewardLevel};
             const float Left = X - 284.f;
-            Label(X, Y - 359.f, Run.bSuspended ? TEXT("PAUSED     /     P03.5") : TEXT("TORNADO INC     /     P03.5"), 16.f, Amber);
+            Label(X, Y - 359.f, Run.bSuspended ? TEXT("PAUSED     /     P03.6") : TEXT("TORNADO INC     /     P03.6"), 16.f, Amber);
             Label(X, Y - 300.f, TEXT("COMFORT & AUDIO"), 41.f, White, true, true, 568.f);
             Label(Left, Y - 235.f, TEXT("DISPLAY"), 14.f, Amber, false);
             Label(Left, Y + 50.f, Run.bMuted ? TEXT("VOLUME     /     MUTED") : TEXT("VOLUME"), 14.f, Amber, false);
@@ -147,7 +147,7 @@ namespace StormInstruments
         {
             const bool bChoice = Run.bFinished && !Run.bSecondVisit;
             const bool bWon = CrossingWon();
-            Label(X, Y - 304.f, Run.bReady ? TEXT("THE CROSSING     /     P03.5") :
+            Label(X, Y - 304.f, Run.bReady ? TEXT("THE CROSSING     /     P03.6") :
                   Run.bSecondVisit ? TEXT("THE CROSSING     /     VISIT 02") :
                   TEXT("THE CROSSING     /     VISIT 01"), 16.f, Amber);
             Label(X, Y - 240.f, Run.bReady ? TEXT("TORNADO INC") :
@@ -245,7 +245,7 @@ namespace StormInstruments
                 CrossingMenu(X, Y);
                 return;
             }
-            Label(X, Y - 240.f, TEXT("WIND TEST     /     P03.5"), 16.f, Amber);
+            Label(X, Y - 240.f, TEXT("WIND TEST     /     P03.6"), 16.f, Amber);
             const bool bWon = Run.Broken >= Challenge;
             const FString Heading = Run.bReady ? TEXT("TORNADO INC") :
                 Run.bSuspended ? TEXT("PAUSED") : bWon ? TEXT("GOAL MET") : TEXT("TIME UP");
@@ -421,7 +421,24 @@ namespace StormInstruments
                 (Shape > 0.01f ? TEXT("FOCUSING") : TEXT("FOCUSED"));
             Label(Mid, H - 48.f, FString::Printf(TEXT("F    %s        /        SHIFT    %s"),
                 Stance, Run.bSlow ? TEXT("SLOW ON") : TEXT("SLOW")), 16.f, Amber);
-            if (!Run.StressLabel.IsEmpty())
+            if (Run.ActiveRegion != INDEX_NONE)
+            {
+                // The eave runs west to east. Keep that order fixed even when the camera turns.
+                constexpr const TCHAR* Ends[] = {TEXT("WEST"), TEXT("CENTER"), TEXT("EAST")};
+                for (int32 I = 0; I < FStormRoofLoad::Regions; ++I)
+                {
+                    const float X = Mid + 140.f * (I - 1);
+                    const bool bActive = I == Run.ActiveRegion;
+                    const float Fraction = Run.RoofDisplay.Load[I];
+                    const float Height = bActive ? 9.f : 5.f;
+                    const FLinearColor Tint = bActive ? Amber : Mist;
+                    const FString Name = bActive ? Run.StressLabel : FString(Ends[I]);
+                    Label(X, H - 113.f, Name, 14.f, Tint, true, false, 132.f);
+                    Rect(X - 62.f, H - 84.f - Height * .5f, 124.f, Height, White.CopyWithNewOpacity(.28f));
+                    Rect(X - 62.f, H - 84.f - Height * .5f, 124.f * Fraction, Height, Tint);
+                }
+            }
+            else if (!Run.StressLabel.IsEmpty())
             {
                 const float Progress = FMath::Clamp(Run.Stress, 0.f, 1.f);
                 Rect(Mid - 164.f, H - 87.f, 328.f, 6.f, Ink);

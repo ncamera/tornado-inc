@@ -252,6 +252,8 @@ void AStormController::UpdateDistrictDisplay()
     SupportTarget = Street->GetSupportTarget();
     Stress = Street->GetStressFraction();
     StressLabel = Street->GetStressLabel();
+    ActiveRegion = Street->GetActiveRoofRegion();
+    RoofDisplay = Street->GetRoofLoad();
     BusStatus = Evacuation->GetStatus();
     Sheltered = Evacuation->GetSheltered();
     Passengers = Evacuation->GetPassengers();

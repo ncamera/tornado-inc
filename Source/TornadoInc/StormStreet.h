@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
 #include "StormEvent.h"
+#include "StormRoofLoad.h"
 #include "StormStreet.generated.h"
 
 class UInstancedStaticMeshComponent;
@@ -35,6 +36,8 @@ public:
     int32 GetBrokenCount() const { return BrokenCount; }
     int32 GetTargetCount() const { return Targets.Num(); }
     AStormWorkshop* GetWorkshop() const { return Workshop; }
+    const FStormRoofLoad& GetRoofLoad() const { return RoofLoad; }
+    int32 GetActiveRoofRegion() const { return ActiveRoofRegion; }
     bool HasStormMaterials() const;
 
 protected:
@@ -124,6 +127,8 @@ private:
     int32 BrokenCount = 0;
     bool bInCrossing = false;
     bool bReinforced = false;
+    FStormRoofLoad RoofLoad;
+    int32 ActiveRoofRegion = INDEX_NONE;
     TArray<FVector> FallenFronts;
     int32 ElevatorStage = 0;
     int32 DamageEvents = 0;

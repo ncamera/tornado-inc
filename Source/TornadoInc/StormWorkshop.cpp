@@ -28,16 +28,29 @@ namespace Workshop
         double Seam;
         FVector Flow;
 
-        FPeelLoad(int32 Id, const FVector& Origin)
+        static double YieldAt(int32 Id, int32 Seed)
+        {
+            return Id == Seed ? .94 : .5 + .5 * FMath::Sin(2.39 * Id + 1.23);
+        }
+
+        FPeelLoad(int32 Id, const FVector& Origin, int32 Seed)
         {
             const double Side = Id < Columns ? -1. : 1.;
             const FVector Offset = Origin - FVector((Id % Columns - 5.5) * Width, Side * Run, 0.);
             Pressure = FMath::Max(0., 1. - Offset.SizeSquared2D() / FMath::Square(3200.));
             // Uneven seam stiffness leaves some sheets creased and others nearly flat.
-            Yield = .5 + .5 * FMath::Sin(2.39 * Id + 1.23);
+            Yield = YieldAt(Id, Seed);
             Seam = .5 + .5 * FMath::Sin(5.2 * Id + 2.4);
             const FVector In = Offset.GetSafeNormal2D();
             Flow = (In * .4 + FVector(In.Y, -In.X, 0.)) * Pressure;
+        }
+
+        static double Start(int32 Id, int32 Seed)
+        {
+            // The first corner pries loose before the crack travels down the rail
+            // and across the ridge. The longest path still clears before frame loss.
+            return Id == Seed ? 0. : .12 + .017 * FMath::Abs(Id % Columns - Seed) +
+                (Id >= Columns ? .085 : 0.) + .02 * (1. - YieldAt(Id, Seed));
         }
     };
 
@@ -45,6 +58,64 @@ namespace Workshop
     {
         return FLinearColor::FromSRGBColor(FColor(uint8(RGB >> 16), uint8(RGB >> 8), uint8(RGB)));
     }
+
+    // One local template for the folded hold-down, its gasket, washer and
+    // captive bolt. Duplicate it twice in a single section of each front sheet
+    // so cutaways and post-physics motion also carry the hardware.
+    struct FClip
+    {
+        TArray<FVector> Points, Normals;
+        TArray<int32> Indices;
+        TArray<FColor> Colors;
+        int32 MovingStart;
+        int32 Head;
+
+        FClip()
+        {
+            auto Solid = [&](FVector Center, FVector Half, int32 Sides, uint32 Paint)
+            {
+                const FColor Tint = Color(Paint).ToFColor(false);
+                const double Radius = Sides == 4 ? FMath::Sqrt(2.) : 1.;
+                auto Edge = [&](int32 I)
+                {
+                    const double A = UE_DOUBLE_TWO_PI * (I + .5) / Sides;
+                    return Center + FVector(FMath::Cos(A) * Half.X, FMath::Sin(A) * Half.Y, 0.) * Radius;
+                };
+                const FVector Height(0, 0, Half.Z);
+                const int32 Start = Points.Num();
+                for (int32 I = 0; I < Sides; ++I)
+                {
+                    const FVector A = Edge(I), B = Edge(I + 1);
+                    const FVector N = ((B - A) ^ Height).GetSafeNormal();
+                    const int32 J = Points.Num();
+                    Points.Append({A - Height, A + Height, B + Height, B - Height, A - Height, A + Height});
+                    Normals.Append({N, N, N, N, -FVector::UpVector, FVector::UpVector});
+                    Indices.Append({J, J + 1, J + 2, J, J + 2, J + 3});
+                    if (I > 1)
+                        Indices.Append({Start + 4, J - 2, J + 4, Start + 5, J + 5, J - 1});
+                }
+                while (Colors.Num() < Points.Num()) Colors.Add(Tint);
+            };
+            Solid({0,-13,1.6}, {8,28,1.7}, 4, Iron);
+            Solid({0,-41,-3}, {8,1.4,6.3}, 4, Iron);
+            Solid({0,-36,-9}, {8,6,1.3}, 4, Tin);
+            Solid({0,-26,3.7}, {5,12,.5}, 4, Tin);
+            Solid({0,0,4.2}, {7.4,7.4,1.1}, 10, 0x161817);
+            MovingStart = Points.Num();
+            Solid({0,0,-2}, {2.2,2.2,8.}, 6, 0x795132);
+            Solid({0,0,6.4}, {7.,7.,1.2}, 12, Chalk);
+            Head = Points.Num() + 5;
+            Solid({0,0,9.6}, {4.3,4.3,2.}, 6, 0x916129);
+            const int32 Count = Points.Num();
+            const int32 Faces = Indices.Num();
+            for (int32 I = 0; I < Faces; ++I) Indices.Add(Indices[I] + Count);
+            for (int32 I = 0; I < Count; ++I)
+            {
+                const FColor Tint = Colors[I];
+                Colors.Add(Tint);
+            }
+        }
+    };
 
     void Prepare(AActor* Owner, UPrimitiveComponent* Component)
     {
@@ -194,13 +265,16 @@ void AStormWorkshop::BeginPlay()
         Box({0, I * 225., 799. - FMath::Abs(I) * 56.25}, {1850, 17, 13}, Oak);
 
     UMaterialInstanceDynamic* Finishes[] = {Finish(Steel, Tin), Finish(Steel, 0xa5a7a4), Finish(Steel, 0xaeb2af)};
+    auto* Hardware = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Storm/M_Leaves.M_Leaves"));
     for (int32 I = 0; I < Columns * 2; ++I)
     {
         auto* Skin = NewObject<UProceduralMeshComponent>(this);
         Prepare(this, Skin);
         Skin->SetMaterial(0, Finishes[(I * 7 + I / 4) % 3]);
+        if (I < Columns) Skin->SetMaterial(1, Hardware);
         Skin->RegisterComponent();
         Sheets.Add(FSheet{Skin});
+        PeelOrder.Add(I);
     }
     BendRoof(0.f);
 }
@@ -216,19 +290,32 @@ void AStormWorkshop::ResetWorkshop()
 {
     Debris->ResetBodies();
     bCutaway = false;
+    FirstLane = INDEX_NONE;
+    RoofLoad = {};
+    PeelOrigin = FVector::ZeroVector;
     for (FSheet& Panel : Sheets)
     {
         if (Panel.bReleased) Panel.Skin->SetRelativeTransform(FTransform::Identity);
         Panel.bReleased = false;
+        Panel.Flex = -1.f;
     }
     for (FTruss& Truss : Trusses)
     {
         Truss.bReleased = Truss.bMoved = false;
         Truss.Motion = FTransform::Identity;
     }
-    if (LastPeel != 0.f) BendRoof(0.f);
+    BendRoof(0.f);
     DropFrame(0.f);
     bUpdateMembers = bUpdateView = true;
+}
+
+double AStormWorkshop::ClipLiftCm(int32 Region) const
+{
+    if (Region < 0 || Region >= FStormRoofLoad::Regions || Sheets.IsEmpty()) return 0.;
+    double Peak = 0.;
+    for (int32 I = Region * 4; I < Region * 4 + 4; ++I)
+        if (!Sheets[I].bReleased) Peak = FMath::Max(Peak, Sheets[I].Lift);
+    return Peak;
 }
 
 void AStormWorkshop::ReleaseSheet(int32 Id, const TArray<FVector>& Vertices)
@@ -236,6 +323,7 @@ void AStormWorkshop::ReleaseSheet(int32 Id, const TArray<FVector>& Vertices)
     using namespace Workshop;
     FSheet& Panel = Sheets[Id];
     Panel.bReleased = true;
+    if (FirstLane == INDEX_NONE) FirstLane = Id;
     // Average a crest and its adjacent troughs to recover the neutral surface.
     constexpr int32 Segments = 6;
     static_assert(Along >= Segments && Across == 24);
@@ -285,7 +373,7 @@ void AStormWorkshop::ReleaseSheet(int32 Id, const TArray<FVector>& Vertices)
                    FRotationMatrix::MakeFromXY(FVector::ForwardVector, Segment).ToQuat()});
     }
     const double Side = Id < Columns ? -1. : 1.;
-    const FPeelLoad Load(Id, PeelOrigin);
+    const FPeelLoad Load(Id, PeelOrigin, SeedLane);
     // Broad, flatter strips catch more lift. More tightly curled strips roll
     // end over end as they unload. The crosswind twists them off their lanes.
     const double Lift = (1. - Load.Yield) * (1. + Load.Pressure);
@@ -331,18 +419,21 @@ void AStormWorkshop::BendRoof(float Seconds)
     using namespace Workshop;
     Released = 0;
     FirstFold = 0.f;
+    const bool bAtRest = Seconds == 0.f && LastPeel == 0.f;
     LastPeel = Seconds;
     constexpr int32 Stride = Across + 1, Count = Stride * (Along + 1);
     TArray<FVector> Vertices, Normals;
     TArray<FProcMeshTangent> Tangents;
     TArray<FVector2D> UVs;
     TArray<int32> Faces;
+    static const FClip Fitting;
+    TArray<FVector> ClipPoints, ClipNormals;
     Vertices.SetNumUninitialized(Count);
     Normals.SetNumUninitialized(Count);
     Tangents.SetNum(Count);
     const double Slope = FMath::Atan2(Drop, Run);
     const double Step = FMath::Sqrt(Run * Run + Drop * Drop) / Along;
-    for (int32 I = 0; I < Sheets.Num(); ++I)
+    for (int32 I : PeelOrder)
     {
         FSheet& Panel = Sheets[I];
         if (Panel.bReleased)
@@ -352,19 +443,23 @@ void AStormWorkshop::BendRoof(float Seconds)
         }
         const int32 Lane = I % Columns;
         const double Side = I < Columns ? -1. : 1.;
-        const FPeelLoad Load(I, PeelOrigin);
-        const double Start = bPhysical ? Lane * .017 + (Side > 0 ? .12 : 0.) + .075 * (1. - Load.Yield)
-                                       : Lane * .021 + (Side > 0 ? .15 : 0.);
-        const double Hinge = FMath::SmoothStep(0., .75, Seconds - Start);
-        const double Air = FMath::Max(0., Seconds - Start - .75);
+        const float Flex = Side < 0 ? RoofLoad.Load[Lane / 4] : 0.f;
+        if (bAtRest && Flex == Panel.Flex) continue;
+        Panel.Flex = Flex;
+        const FPeelLoad Load(I, PeelOrigin, SeedLane);
+        const bool bLeader = I == SeedLane;
+        const double Start = FPeelLoad::Start(I, SeedLane);
+        const double Hinge = FMath::SmoothStep(0., .70, Seconds - Start);
+        const double Air = FMath::Max(0., Seconds - Start - .70);
         if (Air > 0.) ++Released;
+        if (!bPhysical && Air > 0. && FirstLane == INDEX_NONE) FirstLane = I;
         // Strong seams lift as a flat lever. Weak seams yield into a crease
         // whose position depends on the fastening row that tears first.
         const double Degrees = Hinge * (bPhysical ? 4. + FMath::Square(Load.Yield) * (108. + 18. * Load.Pressure) :
                                          125. + 12. * FMath::Sin(I * 2.1));
         const double Roll = bPhysical ? Hinge * (5. + (1. - Load.Yield) *
                                                  (12. + 33. * Load.Seam + 12. * Load.Pressure)) : 0.;
-        if (I == 0 && Air == 0.) FirstFold = float(Degrees);
+        if (bLeader && Air == 0.) FirstFold = float(Degrees);
         const double Launch = 360. + (I * 7 % 9) * 25.;
         const double Height = Ridge - 14. - 3. * (I % 6);
         const double Land = (Launch + FMath::Sqrt(Launch * Launch + 1960. * Height)) / 980.;
@@ -381,6 +476,7 @@ void AStormWorkshop::BendRoof(float Seconds)
                              Side * Drift, Ridge + Launch * T - 490. * T * T);
         const FQuat Spin(FVector::UpVector, Travel * (.9 * FMath::Cos(I * 3.1) + .4));
         Panel.Bounds.Init();
+        const double Spring = FMath::Square(double(Flex)) * (1. - Hinge);
 
         // Integrate each side seam in constant arc-length steps, anchored at the
         // ridge. A diagonal bend line starts at the exposed front corner.
@@ -389,15 +485,17 @@ void AStormWorkshop::BendRoof(float Seconds)
             const double X = double(U) / Across;
             // Tension evens out the diagonal as the last fastener lets go,
             // so a single rigid cross-section follows the full panel width.
-            const double BendStart = bPhysical ? FMath::Lerp(.78 + X * .12, .025 + .34 * Load.Seam, Hinge)
-                                               : .78 - Hinge * .74 + X * .12;
+            const double FromEdge = Lane < SeedLane || (bLeader && SeedLane > 5) ? 1. - X : X;
+            const double BendStart = bPhysical ? FMath::Lerp(.78 + FromEdge * .12, .025 + .34 * Load.Seam, Hinge)
+                                               : .78 - Hinge * .74 + FromEdge * .12;
             const double BendEnd = bPhysical ? FMath::Lerp(1.04, .46 + .43 * Load.Seam, Hinge) : 1.04 - Hinge * .36;
             FVector Seam((X - .5) * Width, 0, 0);
             for (int32 V = 0; V <= Along; ++V)
             {
                 const double Distance = (V - .5) / Along;
                 const double Curl = FMath::SmoothStep(BendStart, BendEnd, Distance);
-                const double Angle = FMath::Lerp(-Slope + FMath::DegreesToRadians(Roll + Degrees * Curl),
+                const double Bow = Spring * .235 * FMath::SmoothStep(.74, .99, Distance);
+                const double Angle = FMath::Lerp(-Slope + Bow + FMath::DegreesToRadians(Roll + Degrees * Curl),
                                                   .035 * FMath::Sin(Distance * 11. + I), Relax);
                 double Sin, Cos;
                 FMath::SinCos(&Sin, &Cos, Angle);
@@ -429,6 +527,36 @@ void AStormWorkshop::BendRoof(float Seconds)
         }
         if (bCreate) Panel.Skin->CreateMeshSection(0, Vertices, Faces, Normals, UVs, {}, Tangents, false);
         else Panel.Skin->UpdateMeshSection(0, Vertices, Normals, {}, {}, Tangents);
+        if (Side < 0)
+        {
+            // Index two crests one station back from the drip edge. The stem
+            // draws out of the seat with load, leaving the washer on the sheet.
+            ClipPoints.Reset(2 * Fitting.Points.Num());
+            ClipNormals.Reset(2 * Fitting.Normals.Num());
+            for (const int32 U : {4, Across - 4})
+            {
+                const int32 At = (Along - 1) * Stride + U;
+                const FQuat Basis = FRotationMatrix::MakeFromZX(Normals[At], Vertices[At + 1] - Vertices[At - 1]).ToQuat();
+                const double Stroke = 7. * Flex + 2. * Hinge;
+                for (int32 J = 0; J < Fitting.Points.Num(); ++J)
+                {
+                    FVector P = Fitting.Points[J];
+                    if (J >= Fitting.MovingStart) P.Z += Stroke;
+                    const FVector Point = Vertices[At] + Basis.RotateVector(P);
+                    ClipPoints.Add(Point);
+                    ClipNormals.Add(Basis.RotateVector(Fitting.Normals[J]));
+                    Panel.Bounds += Point;
+                }
+            }
+            const double HeadZ = ClipPoints[Fitting.Head].Z;
+            if (bCreate)
+            {
+                Panel.RestHeadZ = HeadZ;
+                Panel.Skin->CreateMeshSection(1, ClipPoints, Fitting.Indices, ClipNormals, {}, Fitting.Colors, {}, false);
+            }
+            else Panel.Skin->UpdateMeshSection(1, ClipPoints, ClipNormals, {}, {}, {});
+            Panel.Lift = HeadZ - Panel.RestHeadZ;
+        }
         if (bPhysical && Air > 0.) ReleaseSheet(I, Vertices);
     }
 }
@@ -482,15 +610,29 @@ void AStormWorkshop::DropFrame(float Seconds)
 }
 
 void AStormWorkshop::UpdateWorkshop(int32 Stage, float PeelTime, float FallTime, bool bStraps,
-                                    const FVector& Eye, const FVector& Ground)
+                                    const FVector& Eye, const FVector& Ground, const FStormRoofLoad& Load)
 {
     const float Peel = Stage >= 1 ? FMath::Min(PeelTime, bPhysical ? 1.15f : 3.9f) : 0.f;
     const float Fall = Stage >= 2 ? FMath::Min(FallTime, 1.8f) : 0.f;
     if (Peel < LastPeel || Fall < LastFall) ResetWorkshop();
-    if (LastPeel == 0.f && Peel > 0.f) PeelOrigin = GetActorTransform().InverseTransformPosition(Ground);
-    bUpdateView |= LastPeel != Peel || bStrapped != bStraps;
+    bool bChanged = LastPeel != Peel;
+    for (int32 I = 0; I < FStormRoofLoad::Regions; ++I) bChanged |= Load.Load[I] != RoofLoad.Load[I];
+    RoofLoad = Load;
+    if (LastPeel == 0.f && Peel > 0.f)
+    {
+        PeelOrigin = GetActorTransform().InverseTransformPosition(Load.Origin);
+        const int32 Region = FMath::Clamp(Load.Failed, 0, FStormRoofLoad::Regions - 1);
+        SeedLane = FMath::Clamp(FMath::FloorToInt(PeelOrigin.X / Workshop::Width + 6.), Region * 4, Region * 4 + 3);
+        // A long frame can cross several thresholds. Hand bodies to Chaos in
+        // tear order even when all of them first become visible on one tick.
+        PeelOrder.Sort([this](int32 A, int32 B)
+        {
+            return Workshop::FPeelLoad::Start(A, SeedLane) < Workshop::FPeelLoad::Start(B, SeedLane);
+        });
+    }
+    bUpdateView |= bChanged || bStrapped != bStraps;
     bUpdateMembers |= LastFall != Fall;
-    if (LastPeel != Peel) BendRoof(Peel);
+    if (bChanged) BendRoof(Peel);
     if (LastFall != Fall) DropFrame(Fall);
     const FVector From = GetActorTransform().InverseTransformPosition(Eye);
     const FVector To = GetActorTransform().InverseTransformPosition(Ground);

@@ -66,19 +66,25 @@ $expected = @('street and ready state', 'enter, forward and wheel input',
               'fast sweep fails', 'frame rate sweep', 'missed objective', 'workshop clearance', 'cooked surface graphs',
               'workshop intact', 'edge lift', 'fold paused', 'progressive release', 'exposed frame',
               'collapse at altitude', 'return to rubble', 'workshop retry',
-              'pier and material contacts', 'stereo material mix', 'comfort controls', 'comfort escape',
+              'pier and material contacts', 'stereo material mix', 'clip audio', 'comfort controls', 'comfort escape',
               'feedback retry', 'stable stance view', 'caption clock freeze', 'comfort damage parity',
               'comfort return', 'paired caption and credit', 'relieved support')
 if ($Audio) { $expected += 'live audio pause','live stereo stream','live audio retry' }
 $expected += 'safe journeys','opposite frontage','southern bypass','late road closure','gust recovery',
              'threatened stop','boarding interruption','arrival door wind','boarding in district','evacuation pause',
              'evacuation zoom','cellar arrivals','district bypass','evacuation reset'
+$expected += 'fastener cadence and credit','fastener reinforcement','glancing local pressure','load relief and silence','paired clip warning'
+foreach ($end in 'West','East') {
+    $expected += 'muted clip flex','loaded clip pause','directional tear','clip zoom and credit'
+}
+$expected += 'clip retry'
 $actual = [regex]::Matches($log, 'StormCheck PASS ([^\r\n]+)') | ForEach-Object { $_.Groups[1].Value }
 if (($actual -join '|') -cne ($expected -join '|')) { throw "Unexpected checks $actual" }
 $frames = 'Ready','Pursuit','MainStreet','Oblique','Aerial','Paused','Results','Impact','GoalMet','Obstruction','Pole',
           'Crossing','Roof','Sweep','Upgrade','Supports','Loss','Cutaway','Intact','Hinge','Hold','Tear','Rafters','Overhead','Debris',
           'Restored','Close','CloseLift','CloseTear','Comfort','CaptionLift','CaptionPause','ComfortAerial','CaptionReward'
 $frames += 'Boarding','BusClose','RunToCover','ShelterRoute','Bypass'
+$frames += 'WestClips','WestHinge','WestPeel','EastClips','EastHinge','EastPeel'
 $launch[0] = '-CheckResume'
 Invoke-OfflineCheck
 $result = Get-Content -Raw -LiteralPath (Join-Path $profilePath 'Saved/WindTest.txt')

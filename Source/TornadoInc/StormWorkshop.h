@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
+#include "StormRoofLoad.h"
 #include "StormWorkshop.generated.h"
 
 class UInstancedStaticMeshComponent;
@@ -17,8 +18,10 @@ class TORNADOINC_API AStormWorkshop : public AActor
 public:
     AStormWorkshop();
     void UpdateWorkshop(int32 Stage, float PeelTime, float FallTime, bool bStraps,
-                        const FVector& Eye, const FVector& Ground);
+                        const FVector& Eye, const FVector& Ground, const FStormRoofLoad& Load);
     int32 ReleasedPanels() const { return Released; }
+    int32 FirstReleasedLane() const { return FirstLane; }
+    double ClipLiftCm(int32 Region) const;
     float FoldAngle() const { return FirstFold; }
     bool HasWideCutaway() const;
     UStormDebris* GetDebris() const { return Debris; }
@@ -48,6 +51,9 @@ private:
         FBox Bounds{ForceInit};
         FVector Pivot = FVector::ZeroVector;
         bool bReleased = false;
+        float Flex = -1.f;
+        double RestHeadZ = 0.;
+        double Lift = 0.;
     };
     struct FTruss
     {
@@ -61,12 +67,16 @@ private:
     // All registered components are owned through AddInstanceComponent.
     TArray<FMember> Members;
     TArray<FSheet> Sheets;
+    TArray<int32> PeelOrder;
     TArray<FTruss> Trusses;
     UPROPERTY()
     TObjectPtr<UStormDebris> Debris;
     FVector ViewFrom = FVector::ZeroVector;
     FVector ViewTo = FVector::ZeroVector;
     FVector PeelOrigin = FVector::ZeroVector;
+    FStormRoofLoad RoofLoad;
+    int32 SeedLane = 5;
+    int32 FirstLane = INDEX_NONE;
     bool bPhysical = true;
     bool bStrapped = false;
     bool bUpdateMembers = true;

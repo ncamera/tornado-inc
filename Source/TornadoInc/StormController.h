@@ -4,6 +4,7 @@
 #include "GameFramework/GameModeBase.h"
 #include "GameFramework/PlayerController.h"
 #include "StormMixer.h"
+#include "StormRoofLoad.h"
 #include "StormController.generated.h"
 
 class AStormStreet;
@@ -67,6 +68,8 @@ public:
     float ChainLeft = 0.f;
     float Stress = 0.f;
     FString StressLabel;
+    int32 ActiveRegion = INDEX_NONE;
+    FStormRoofLoad RoofDisplay;
     FString BusStatus;
     FVector SupportTarget = FVector::ZeroVector;
     FVector GetStormGround() const { return Ground; }
@@ -126,6 +129,8 @@ private:
     void RunCrossingChecks();
     void RunFeedbackChecks(float RealStep);
     void RunRescueChecks(int32 Frame);
+    void RunFastenerChecks(int32 Frame);
+    double PreviousLift = 0;
     void CheckMixer();
     void RunPhysicsChecks(float Dt);
     void RecordFootage(float Dt);
@@ -187,7 +192,7 @@ private:
     FString HeldCaption;
     FString HeldReward;
     TArray<uint8> RecordedMix;
-    int32 CueCounts[8]{};
+    int32 CueCounts[int32(EStormCue::Count)]{};
     float ReferenceDistance = 0.f;
     int32 CheckFrame = 0;
     int32 Failures = 0;

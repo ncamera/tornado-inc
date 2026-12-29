@@ -1,6 +1,7 @@
 #include "StormController.h"
 #include "StormStreet.h"
 #include "StormWorkshop.h"
+#include "StormRoofLoad.h"
 #include "Components/AudioComponent.h"
 #include "Sound/SoundWaveProcedural.h"
 #include "StormEvacuation.h"
@@ -452,10 +453,10 @@ void AStormController::CheckMixer()
 {
     FStormMixer Probe;
     int16 PCM[8192];
-    auto Energy = [&](EStormCue Cue, float Yaw, float Altitude, float Damage, float Reward)
+    auto Energy = [&](EStormCue Cue, float Yaw, float Altitude, float Damage, float Reward, float Strength = 1.f)
     {
         Probe.Reset();
-        Probe.Push({Cue, FVector(0, 1000, 0), 1.f, 1000, 1});
+        Probe.Push({Cue, FVector(0, 1000, 0), Strength, 1000, 1});
         Probe.Render(PCM, 4096, FVector::ZeroVector, Yaw, 1, Altitude, 0, Damage, Reward);
         FVector2D E = FVector2D::ZeroVector;
         for (int32 I = 0; I < 8192; I += 2)
@@ -472,7 +473,7 @@ void AStormController::CheckMixer()
     bool bDistinct = true;
     TSet<uint32> Fingerprints;
     for (EStormCue Cue : {EStormCue::Strain, EStormCue::Roof, EStormCue::Frame, EStormCue::Support,
-                          EStormCue::MetalImpact, EStormCue::WoodImpact, EStormCue::Prop})
+                          EStormCue::MetalImpact, EStormCue::WoodImpact, EStormCue::Prop, EStormCue::Fastener})
     {
         bDistinct &= Energy(Cue, 0, 1, 1, 0).Y > 0;
         Fingerprints.Add(FCrc::MemCrc32(PCM, sizeof(PCM)));
@@ -480,11 +481,19 @@ void AStormController::CheckMixer()
     const bool bGains = Energy(EStormCue::Frame, 0, 0, 0, 1).IsZero() &&
         Energy(EStormCue::Reward, 0, 0, 1, 0).IsZero();
     Probe.Reset();
-    const bool bPass = bStereo && bDistinct && bGains && Fingerprints.Num() == 7 && !Probe.ActiveVoices();
+    const bool bPass = bStereo && bDistinct && bGains && Fingerprints.Num() == 8 && !Probe.ActiveVoices();
     if (!bPass) ++Failures;
     RecordCheck(FString::Printf(TEXT("Roof energy near %.0f/%.0f reversed aerial %.0f/%.0f, distinct %d"),
         R.X, R.Y, L.X, L.Y, Fingerprints.Num()));
     RecordCheck(FString::Printf(TEXT("StormCheck %s stereo material mix"), bPass ? TEXT("PASS") : TEXT("FAIL")));
+    const auto Quiet = Energy(EStormCue::Fastener, 0, 0, 1, 0, .5f);
+    const auto Loaded = Energy(EStormCue::Fastener, 0, 0, 1, 0, .95f);
+    const auto Behind = Energy(EStormCue::Fastener, 180, 0, 1, 0, .95f);
+    const bool bRattle = Quiet.Y > 0 && Loaded.Y > 2 * Quiet.Y && Loaded.Y > 4 * Loaded.X &&
+        Behind.X > 4 * Behind.Y && Energy(EStormCue::Fastener, 0, 0, 0, 1).IsZero();
+    RecordCheck(FString::Printf(TEXT("Fastener energy rising %.0f to %.0f"), Quiet.Y, Loaded.Y));
+    if (!bRattle) ++Failures;
+    RecordCheck(FString::Printf(TEXT("StormCheck %s clip audio"), bRattle ? TEXT("PASS") : TEXT("FAIL")));
 }
 
 void AStormController::RunFeedbackChecks(float RealStep)
@@ -519,6 +528,11 @@ void AStormController::RunFeedbackChecks(float RealStep)
             RecordCheck(FString::Printf(TEXT("StormCheck complete failures=%d"), Failures));
         }
         if (Frame >= 2035) UKismetSystemLibrary::QuitGame(this, this, EQuitPreference::Quit, false);
+        return;
+    }
+    if (Frame >= 2100)
+    {
+        RunFastenerChecks(Frame - 2100);
         return;
     }
     if (Frame == 1480)
@@ -643,6 +657,7 @@ void AStormController::RunFeedbackChecks(float RealStep)
         AudioElapsed = 0.f;
     }
     if (Frame > 1761 && Frame < 1985) RunRescueChecks(Frame);
+    if (Frame == 1984) CheckFrame = 2099;
     if (Frame == 1987) RecordCheck(FString::Printf(TEXT("StormCheck complete failures=%d"), Failures));
     if (Frame >= 1995)
     {
@@ -861,5 +876,176 @@ void AStormController::RunRescueChecks(int32 Frame)
         const FVector DoorFocus(-3940, 795, 119);
         ViewAngles = (DoorFocus - Eye).Rotation();
         Street->UpdateOcclusion(Eye, DoorFocus);
+    }
+}
+
+// Compare fixed wall times independently of when UE draws the flexible skin.
+// The rendered pair below then checks the actual hardware and handoff order.
+void AStormController::RunFastenerChecks(int32 Frame)
+{
+    auto Verify = [this](bool bPass, const TCHAR* Name)
+    {
+        if (!bPass) ++Failures;
+        RecordCheck(FString::Printf(TEXT("StormCheck %s %s"), bPass ? TEXT("PASS") : TEXT("FAIL"), Name));
+    };
+    auto Capture = [](const TCHAR* Name)
+    {
+        FScreenshotRequest::RequestScreenshot(FPaths::Combine(FPaths::ScreenShotDir(), FString(Name) + TEXT(".png")), true, false);
+    };
+    auto Attack = [](int32 End)
+    {
+        return FVector(-3780. + FStormRoofLoad::Offset(End), 790., 0.);
+    };
+    const auto* Roof = Street->GetWorkshop();
+    const auto& Groups = Street->GetRoofLoad();
+    if (Frame == 0)
+    {
+        bMuted = true;
+        bool bCadence = true, bStraps = true;
+        for (int32 Fps : {30, 60, 120})
+        {
+            for (int32 End : {0, 2})
+            {
+                double Ordinary = 0.;
+                for (bool bStrapped : {false, true})
+                {
+                    ShowMenu(true);
+                    bSecondVisit = bRoofDefense = bStrapped;
+                    StartRun();
+                    Ground = Attack(End);
+                    int32 Tick = 0;
+                    const float Dt = 1.f / Fps;
+                    while (Groups.Failed == INDEX_NONE && Tick < 4 * Fps)
+                    {
+                        Simulate(Dt, FVector2D::ZeroVector);
+                        ++Tick;
+                    }
+                    const double Tear = double(Tick) / Fps;
+                    const bool bLocal = Groups.Failed == End && Groups.Origin.Equals(Ground, .01) &&
+                        Groups.Load[End] == 1.f && Groups.Load[2 - End] == 0.f && !Shops;
+                    if (!bStrapped) Ordinary = Tear;
+                    else bStraps &= Tear > Ordinary + 1. && FMath::Abs(Tear - 2.14) < .04;
+                    while (!Shops && Tick < 5 * Fps)
+                    {
+                        Simulate(Dt, FVector2D::ZeroVector);
+                        ++Tick;
+                    }
+                    const double Break = double(Tick) / Fps;
+                    bCadence &= bLocal && FMath::Abs(Ordinary - .825) < .04 &&
+                        FMath::Abs(Break - Tear - 1.16) < .05 && Shops == 1 && Score == 1000 + Broken * 100;
+                    RecordCheck(FString::Printf(TEXT("Fasteners fps=%d region=%d straps=%d tear=%.3f frame=%.3f"),
+                        Fps, End, int32(bStrapped), Tear, Break));
+                }
+            }
+        }
+        Verify(bCadence, TEXT("fastener cadence and credit"));
+        Verify(bStraps, TEXT("fastener reinforcement"));
+
+        ShowMenu(true);
+        StartRun();
+        Ground = Attack(0);
+        FMemory::Memzero(CueCounts);
+        bool bSpatial = false;
+        for (int32 I = 0; I < 52; ++I)
+        {
+            Simulate(.01f, FVector2D::ZeroVector);
+            for (const FStormEvent& Event : Street->GetStepEvents())
+                if (Event.Cue == EStormCue::Fastener)
+                    bSpatial |= FMath::Abs(Event.Location.X - Ground.X) < .01 &&
+                        FMath::Abs(Event.Location.Y - 1230.) < .01 && Event.Strength >= .45f;
+        }
+        FrameStorm(0.f);
+        const int32 Alerts = CueCounts[int32(EStormCue::Fastener)];
+        Verify(bSpatial && Alerts > 0 && ActiveRegion == 0 && Groups.Load[0] > .45f &&
+            Groups.Load[2] == 0.f && Roof->ClipLiftCm(0) > 4. && Groups.Failed == INDEX_NONE,
+            TEXT("glancing local pressure"));
+        Ground = FVector(-7900, -3600, 0);
+        Simulate(6.f, FVector2D::ZeroVector);
+        FrameStorm(0.f);
+        Verify(Groups.Load[0] == 0.f && Groups.Load[1] == 0.f && Groups.Load[2] == 0.f &&
+            FMath::Abs(Roof->ClipLiftCm(0)) < .01 && Roof->FirstReleasedLane() == INDEX_NONE &&
+            Alerts == CueCounts[int32(EStormCue::Fastener)] && !CueCounts[int32(EStormCue::Roof)] &&
+            !CueCounts[int32(EStormCue::Reward)] && !Shops, TEXT("load relief and silence"));
+    }
+
+    if (Frame == 0)
+    {
+        // The opposite storefront is slightly nearer. Its generic roof pressure
+        // must not displace the more specific workshop warning.
+        StartRun();
+        Ground = FVector(-4430, -100, 0);
+        bWide = true;
+        Shape = 1.f;
+        FMemory::Memzero(CueCounts);
+        Simulate(1.06f, FVector2D::ZeroVector);
+        Verify(bMuted && bCaptions && ActiveRegion == 0 && StressLabel == TEXT("WEST CLIPS") &&
+            CaptionLine.Contains(TEXT("CLIP")) && CueCounts[int32(EStormCue::Fastener)] > 0 &&
+            CueCounts[int32(EStormCue::Strain)] > 0 && Groups.Failed == INDEX_NONE,
+            TEXT("paired clip warning"));
+    }
+
+    constexpr int32 Sequence = 99;
+    const int32 N = Frame % Sequence;
+    const int32 End = Frame < Sequence ? 0 : 2;
+    if (N == 0)
+    {
+        ShowMenu(true);
+        StartRun();
+        Ground = Attack(End);
+        FMemory::Memzero(CueCounts);
+    }
+    constexpr float Dt = 1.f / 30.f;
+    bSuspended = N >= 18 && N < 26;
+    if (N == 51) ZoomGoal = 1.f;
+    Simulate(Dt, FVector2D::ZeroVector);
+    FrameStorm(Dt);
+    if (N < 46)
+    {
+        // Exterior inspection angle keeps the lens between the storm and the clamps.
+        const FVector Edge(Ground.X, 1216., 595.);
+        Eye = Edge + FVector(End == 0 ? 230. : -230., -228., 171.);
+        ViewAngles = (Edge - Eye).Rotation();
+        Street->UpdateOcclusion(Eye, Ground);
+    }
+    if (N == 17)
+    {
+        PreviousLift = Roof->ClipLiftCm(End);
+        ReferenceClock = TimeLeft;
+        const FString Expected = End == 0 ? TEXT("WEST CLIPS") : TEXT("EAST CLIPS");
+        RecordCheck(FString::Printf(TEXT("Fastener lift region=%d cm=%.2f stress=%.3f caption=%s"),
+            End, PreviousLift, Stress, *CaptionLine));
+        Verify(bMuted && bCaptions && StressLabel == Expected && ActiveRegion == End &&
+            CaptionLine.Contains(TEXT("CLIP")) && PreviousLift > 5. && FMath::Abs(Roof->ClipLiftCm(2 - End)) < .01 &&
+            Groups.Failed == INDEX_NONE, TEXT("muted clip flex"));
+        Capture(End == 0 ? TEXT("WestClips") : TEXT("EastClips"));
+    }
+    if (N == 25)
+        Verify(bSuspended && TimeLeft == ReferenceClock && Roof->ClipLiftCm(End) == PreviousLift &&
+            !Roof->ReleasedPanels(), TEXT("loaded clip pause"));
+    if (N == 41) Capture(End == 0 ? TEXT("WestHinge") : TEXT("EastHinge"));
+    if (N == 49) Capture(End == 0 ? TEXT("WestPeel") : TEXT("EastPeel"));
+    if (N == 55)
+    {
+        const int32 Lane = Roof->FirstReleasedLane();
+        RecordCheck(FString::Printf(TEXT("Fastener release region=%d lane=%d released=%d"),
+            End, Lane, Roof->ReleasedPanels()));
+        Verify(Groups.Failed == End && (End == 0 ? Lane >= 0 && Lane < 4 : Lane >= 8 && Lane < 12) &&
+            Roof->ReleasedPanels() == 1 && !Shops, TEXT("directional tear"));
+    }
+    if (N == Sequence - 1)
+    {
+        Verify(Zoom > .99f && Groups.Failed == End && Roof->ReleasedPanels() == 24 &&
+            Shops == 1 && Score == 1000 + Broken * 100 && CueCounts[int32(EStormCue::Reward)] == 1,
+            TEXT("clip zoom and credit"));
+        if (End == 2)
+        {
+            StartRun();
+            FrameStorm(0.f);
+            Verify(Groups.Failed == INDEX_NONE && Roof->FirstReleasedLane() == INDEX_NONE &&
+                !Roof->ReleasedPanels() && FMath::Abs(Roof->ClipLiftCm(2)) < .01 &&
+                !Shops && !Score && !Groups.Load[2], TEXT("clip retry"));
+            bMuted = bPreviousMute;
+            CheckFrame = 1984;
+        }
     }
 }

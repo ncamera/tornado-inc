@@ -18,9 +18,10 @@ namespace StormAudio
 
     int32 Priority(EStormCue Cue)
     {
-        if (Cue == EStormCue::Reward) return 4;
-        if (Cue == EStormCue::Support || Cue == EStormCue::Frame) return 3;
-        if (Cue == EStormCue::Roof) return 2;
+        if (Cue == EStormCue::Reward) return 5;
+        if (Cue == EStormCue::Support || Cue == EStormCue::Frame) return 4;
+        if (Cue == EStormCue::Roof) return 3;
+        if (Cue == EStormCue::Fastener) return 2;
         return Cue == EStormCue::Prop ? 1 : 0;
     }
 
@@ -28,6 +29,7 @@ namespace StormAudio
     {
         switch (Cue)
         {
+            case EStormCue::Fastener: return .19f;
             case EStormCue::Strain: return .16f;
             case EStormCue::Roof: return .83f;
             case EStormCue::Frame: return 1.05f;
@@ -68,7 +70,7 @@ int32 FStormMixer::ActiveVoices() const
 void FStormMixer::Push(const FStormEvent& Event)
 {
     using namespace StormAudio;
-    if (Event.Strength <= 0.f) return;
+    if (Event.Cue >= EStormCue::Count || Event.Strength <= 0.f) return;
     FVoice* Slot = nullptr;
     float Lowest = float(Priority(Event.Cue)) + 1.f;
     for (FVoice& Voice : Voices)
@@ -114,6 +116,21 @@ float FStormMixer::FVoice::Next()
     float Output = 0.f;
     switch (Event.Cue)
     {
+        case EStormCue::Fastener:
+        {
+            // A spring clip slips against its washer. More tension shortens
+            // the rebound interval and brings out a third, brighter contact.
+            const float Load = FMath::Clamp((Event.Strength - .45f) / .55f, 0.f, 1.f);
+            const float Gap = .068f - .043f * Load;
+            const float Slip = Burst(T, 0.f, 94.f) + (.52f + .33f * Load) * Burst(T, Gap, 118.f)
+                             + .72f * Load * Burst(T, Gap * 1.68f, 151.f);
+            const float Washer = .23f * FMath::Sin(A * (1093.f + 185.f * Load))
+                               + .11f * FMath::Sin(A * (3119.f + 313.f * Load));
+            const float Flex = FMath::Sin(A * (406.f + 120.f * Load - 338.f * T) + .38f * Mid);
+            Output = Slip * (.43f * Edge + Washer)
+                   + (.18f * Flex + .16f * Mid) * FMath::Exp(-24.f * T);
+            break;
+        }
         case EStormCue::Strain:
         {
             const float Bolts = Burst(T, 0.f, 105.f) + .71f * Burst(T, .024f, 90.f)
@@ -167,6 +184,7 @@ float FStormMixer::FVoice::Next()
                    * FMath::Exp(-9.f * T) * FMath::Min(1.f, T * 94.f);
             break;
         }
+        case EStormCue::Count: break;
     }
     return Output * FMath::Min(1.f, (Duration - Age) / 192.f);
 }
