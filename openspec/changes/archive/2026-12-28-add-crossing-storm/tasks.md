@@ -14,5 +14,5 @@
 ## 3. Delivery
 
 - [x] 3.1 Run both modes in the offline Windows Shipping package. Check routes, settings isolation, restart, camera and visual captures.
-- [ ] 3.2 Complete independent milestone review, resolve findings, validate specs and record the revision.
-- [ ] 3.3 Verify the final package and shortcut. Send launch paths and limitations without interrupting the previous checkpoint.
+- [x] 3.2 Complete independent milestone review, resolve findings, validate specs and record the revision.
+- [x] 3.3 Verify the final package and shortcut. Send launch paths and limitations without interrupting the previous checkpoint.
