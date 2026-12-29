@@ -11,4 +11,4 @@
 - [x] 2.1 Add the persistent comfort panel, reduce motion and inspect contrast and HUD sizing across resolutions.
 - [x] 2.2 Exercise existing scenarios, relaunch, timed sound checks and outcome parity in Shipping.
 - [x] 2.3 Review the full change, fix all findings and validate.
-- [ ] 2.4 Verify the immutable P03.2 installation, promote the shortcut and notify the owner.
+- [x] 2.4 Verify the immutable P03.2 installation, promote the shortcut and notify the owner.

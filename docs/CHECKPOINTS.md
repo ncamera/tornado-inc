@@ -2,7 +2,7 @@
 
 The owner approved continuous live zoom and playable snapshots throughout development. Players can keep playing older versions while work continues. The sequence and checks below are proposed for [Tornado Inc](../GAME_DESIGN.md). The [P01 Windows checkpoint](../openspec/changes/archive/2026-12-28-build-first-playable/evidence.md) and [P02 The Crossing](../openspec/changes/archive/2026-12-28-add-crossing-storm/evidence.md) have passed their packaged checks. Later stages remain in development.
 
-The intermediate [P03.1 workshop build](../openspec/changes/archive/2026-12-28-detail-crossing-workshop/evidence.md) adds a framed shop and wet-weather surfaces. P03 still needs material sound, accessible feedback, more detailed behavior and physics verification.
+The intermediate [P03.1 workshop build](../openspec/changes/archive/2026-12-28-detail-crossing-workshop/evidence.md) adds a framed shop and wet-weather surfaces. [P03.2 storm feedback](../openspec/changes/archive/2026-12-28-add-storm-feedback/evidence.md) adds material sounds, directional captions and comfort controls. P03 still needs more detailed behavior, physical debris and performance verification.
 
 ## What to play and what to prove
 
