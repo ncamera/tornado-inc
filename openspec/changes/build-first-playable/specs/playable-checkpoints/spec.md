@@ -6,6 +6,13 @@ Keep earlier Windows builds playable while another version is developed and test
 
 ## ADDED Requirements
 
+### Requirement: Offline checkpoints
+The Windows game and automated checkpoint checks SHALL run locally without requiring incoming network access, firewall changes or elevation.
+
+#### Scenario: Launch from a new checkpoint path
+- **WHEN** a player or test starts a newly packaged checkpoint
+- **THEN** the process runs the game without a network listener or a firewall approval request
+
 ### Requirement: Independent builds
 Each published checkpoint SHALL launch without the editor and keep the player's data isolated from other builds and test sessions.
 

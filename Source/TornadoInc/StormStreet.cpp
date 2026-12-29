@@ -1,0 +1,451 @@
+#include "StormStreet.h"
+
+#include "Components/DirectionalLightComponent.h"
+#include "Components/ExponentialHeightFogComponent.h"
+#include "Components/InstancedStaticMeshComponent.h"
+#include "Components/PostProcessComponent.h"
+#include "Components/SkyAtmosphereComponent.h"
+#include "Components/SkyLightComponent.h"
+#include "Components/VolumetricCloudComponent.h"
+#include "Engine/StaticMesh.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "UObject/ConstructorHelpers.h"
+
+namespace Street
+{
+    constexpr int32 Box = 0, Drum = 1, Ball = 2, Cone = 3;
+    constexpr uint32 Iron = 0x3d4649, Glass = 0x293d47, Bone = 0xd5ceb7, Wood = 0x76533d;
+    constexpr uint32 Tin = 0x808c90, Rust = 0x984133, Asphalt = 0x44494c, Orange = 0xff7118;
+
+    FLinearColor Pigment(uint32 RGB)
+    {
+        return FLinearColor::FromSRGBColor(FColor(uint8(RGB >> 16), uint8(RGB >> 8), uint8(RGB), 255));
+    }
+}
+
+AStormStreet::AStormStreet()
+{
+    PrimaryActorTick.bCanEverTick = false;
+    SetRootComponent(CreateDefaultSubobject<USceneComponent>(TEXT("Town")));
+
+    static ConstructorHelpers::FObjectFinder<UStaticMesh> Cube(TEXT("/Engine/BasicShapes/Cube.Cube"));
+    static ConstructorHelpers::FObjectFinder<UStaticMesh> Cylinder(TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
+    static ConstructorHelpers::FObjectFinder<UStaticMesh> Sphere(TEXT("/Engine/BasicShapes/Sphere.Sphere"));
+    static ConstructorHelpers::FObjectFinder<UStaticMesh> Cone(TEXT("/Engine/BasicShapes/Cone.Cone"));
+    static ConstructorHelpers::FObjectFinder<UMaterialInterface> Paint(TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"));
+    Shapes = {Cube.Object, Cylinder.Object, Sphere.Object, Cone.Object};
+    Surface = Paint.Object;
+
+    auto* Sun = CreateDefaultSubobject<UDirectionalLightComponent>(TEXT("EveningSun"));
+    Sun->SetupAttachment(RootComponent);
+    Sun->SetMobility(EComponentMobility::Movable);
+    Sun->SetRelativeRotation(FRotator(-23, -122, 0));
+    Sun->SetIntensity(12.f);
+    Sun->SetLightColor(Street::Pigment(0xffe2b9));
+    Sun->SetAtmosphereSunLight(true);
+    Sun->SetDynamicShadowDistanceMovableLight(26000.f);
+    Sun->SetDynamicShadowCascades(4);
+
+    auto* Air = CreateDefaultSubobject<USkyAtmosphereComponent>(TEXT("Horizon"));
+    Air->SetupAttachment(RootComponent);
+    Air->SetSkyLuminanceFactor(FLinearColor(0.57f, 0.67f, 0.76f));
+    auto* Clouds = CreateDefaultSubobject<UVolumetricCloudComponent>(TEXT("ShelfCloud"));
+    Clouds->SetupAttachment(RootComponent);
+    Clouds->SetLayerBottomAltitude(0.7f);
+    Clouds->SetLayerHeight(4.f);
+    Clouds->SetViewSampleCountScale(0.5f);
+
+    auto* Sky = CreateDefaultSubobject<USkyLightComponent>(TEXT("SkyFill"));
+    Sky->SetupAttachment(RootComponent);
+    Sky->SetMobility(EComponentMobility::Movable);
+    Sky->SetRealTimeCapture(true);
+    Sky->SetIntensity(1.5f);
+    Sky->SetLightColor(Street::Pigment(0xc2dcff));
+    Sky->SetLowerHemisphereColor(FLinearColor(0.09f, 0.085f, 0.08f));
+
+    auto* Mist = CreateDefaultSubobject<UExponentialHeightFogComponent>(TEXT("RainHaze"));
+    Mist->SetupAttachment(RootComponent);
+    Mist->SetFogDensity(0.016f);
+    Mist->SetFogHeightFalloff(0.13f);
+    Mist->SetStartDistance(7500.f);
+    Mist->SetFogInscatteringColor(FLinearColor(0.13f, 0.17f, 0.21f));
+
+    auto* Grade = CreateDefaultSubobject<UPostProcessComponent>(TEXT("StormExposure"));
+    Grade->SetupAttachment(RootComponent);
+    Grade->bUnbound = true;
+    auto& Lens = Grade->Settings;
+    Lens.bOverride_AutoExposureMinBrightness = true;
+    Lens.bOverride_AutoExposureMaxBrightness = true;
+    Lens.bOverride_AutoExposureBias = true;
+    Lens.AutoExposureMinBrightness = Lens.AutoExposureMaxBrightness = 0.8f;
+    Lens.AutoExposureBias = 0.5f;
+}
+
+void AStormStreet::Place(FVector Center, FVector Size, uint32 Color, FRotator Rotation,
+                        int32 Shape, TArray<FPiece>* Pieces, bool bBreakable)
+{
+    // Keep frequently updated debris separate from the stationary scenery.
+    const uint32 Key = Color | (uint32(Shape) << 24) | (uint32(bBreakable) << 28);
+    auto*& Batch = Batches.FindOrAdd(Key);
+    if (!Batch)
+    {
+        Batch = NewObject<UInstancedStaticMeshComponent>(this);
+        AddInstanceComponent(Batch);
+        Batch->SetupAttachment(RootComponent);
+        Batch->SetMobility(EComponentMobility::Movable);
+        Batch->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+        Batch->SetCanEverAffectNavigation(false);
+        Batch->SetStaticMesh(Shapes[Shape]);
+        auto* Material = UMaterialInstanceDynamic::Create(Surface, this);
+        Material->SetVectorParameterValue(TEXT("Color"), Street::Pigment(Color));
+        Batch->SetMaterial(0, Material);
+        Batch->RegisterComponent();
+    }
+    const FTransform Pose(Rotation, Center, Size / 100.0);
+    const int32 Index = Batch->AddInstance(Pose);
+    if (Pieces)
+    {
+        Pieces->Add(FPiece{Batch, Index, Pose});
+    }
+}
+
+void AStormStreet::BeginPlay()
+{
+    Super::BeginPlay();
+    BuildRoads();
+    BuildOutskirts();
+
+    const uint32 Facades[] = {0xb39676, 0xaa654a, 0x768678, 0x966351, 0xc7bfaa, 0x667077};
+    for (int32 Side : {-1, 1})
+    {
+        for (int32 Row : {-1, 1})
+        {
+            const double Y = Side * 2130.;
+            BuildShop(Row * 1890., Y, 1740., 810., Facades[Random.RandRange(0, 5)], false);
+            BuildShop(Row * 3780., Y, 1840., 540., Facades[Random.RandRange(0, 5)], Row < 0 && Side > 0);
+            BuildShop(Row * 5640., Y, 1630., 470., Facades[Random.RandRange(0, 5)], false);
+        }
+    }
+
+    for (int32 X : {-4500, -3100, -1700, -450, 900, 2150, 3700, 5300, 7000})
+    {
+        const bool bDrum = X % 3 == 0;
+        BuildTarget(X, bDrum ? 300 : -380, bDrum);
+    }
+    for (int32 Side : {-1, 1})
+    {
+        for (int32 Y : {1400, 2650, 3900, 5200})
+        {
+            BuildTarget(0, Side * Y, Y == 2650 || Y == 5200);
+        }
+        for (int32 X : {-7350, -5650, -3900, -2100, 2100, 3900, 5650, 7350})
+        {
+            BuildTarget(X, Side * 4210, X % 3 != 0);
+        }
+        for (int32 X : {-7350, 7350})
+        {
+            BuildTarget(X, Side * 2140, false);
+        }
+    }
+}
+
+void AStormStreet::BuildRoads()
+{
+    using namespace Street;
+    Place({0, 0, -218}, {400000, 400000, 400}, 0x796f4c);
+    for (int32 X : {-7350, 0, 7350})
+    {
+        Place({double(X), 0, -10}, {1590, 39000, 18}, Asphalt);
+        for (int32 I = -30; I <= 30; ++I)
+        {
+            if (FMath::Abs(I) > 1 && FMath::Abs(FMath::Abs(I) - 7) > 1)
+                Place({double(X), I * 600., 0}, {15, 270, 2}, Bone);
+        }
+    }
+    for (int32 Row : {-1, 0, 1})
+    {
+        const double Y = Row * 4210.;
+        Place({0, Y, -9}, {63500, 1610, 18}, Asphalt);
+        for (int32 Side : {-1, 1})
+        {
+            for (int32 Span : {-1, 1})
+            {
+                const double X = Span * 3675.;
+                Place({X, Y + Side * 702., 1}, {5500, 12, 2}, Bone);
+                Place({X, Y + Side * 14., 1}, {5500, 11, 2}, Row == 0 ? 0xffc139 : Bone);
+                Place({X, Y + Side * 895., -2}, {5740, 190, 34}, 0xa9a394);
+                Place({X, Y + Side * 797., 4}, {5740, 24, 29}, Bone);
+                if (Row == 0)
+                {
+                    for (int32 Stripe = 0; Stripe < 6; ++Stripe)
+                        Place({Span * 838., Side * (76. + Stripe * 118.), 1}, {150, 57, 2}, Bone);
+                }
+            }
+        }
+    }
+    // Utility lines sag between the crossarms.
+    for (int32 Side : {-1, 1})
+    {
+        const double Y = Side * 963.;
+        for (int32 I = -4; I <= 4; ++I)
+        {
+            const double X = I * 2500. + 1100.;
+            // Pad for the near plane when the camera passes right beside a crossarm.
+            FBlock& Pole = Blocks.AddDefaulted_GetRef();
+            Pole.Bounds = FBox(FVector(X - 12, Y - 94, -4), FVector(X + 12, Y + 94, 1036)).ExpandBy(60.);
+            Place({X, Y, 516}, {24, 24, 1040}, Wood, {}, Drum, &Pole.Pieces);
+            Place({X, Y, 975}, {14, 188, 17}, Wood, {}, Box, &Pole.Pieces);
+            for (int32 Wire : {-1, 1})
+                Place({X, Y + Wire * 73., 996}, {14, 14, 32}, Glass, {}, Drum, &Pole.Pieces);
+
+            if (I == 4) continue;
+            FBlock& Span = Blocks.AddDefaulted_GetRef();
+            Span.Bounds = FBox(FVector(X, Y - 75, 933), FVector(X + 2500, Y + 75, 1012)).ExpandBy(60.);
+            for (int32 Wire : {-1, 1})
+            {
+                FVector Last(X, Y + Wire * 73., 1010);
+                for (int32 J = 1; J <= 6; ++J)
+                {
+                    const double T = J / 6.;
+                    const FVector Next(X + 2500 * T, Last.Y, 1010. - 300. * T * (1. - T));
+                    Place((Next + Last) * .5, {(Next - Last).Size(), 3, 3}, Iron, (Next - Last).Rotation(), Box, &Span.Pieces);
+                    Last = Next;
+                }
+            }
+        }
+    }
+}
+
+void AStormStreet::BuildShop(double X, double Y, double Width, double Height, uint32 Color, bool bWorkshop)
+{
+    using namespace Street;
+    FBlock& Block = Blocks.AddDefaulted_GetRef();
+    const double Side = Y > 0. ? 1. : -1.;
+    const FVector Half(Width * .5 + 60., 1130., Height + 320.);
+    Block.Bounds = FBox(FVector(X, Y, 0.) - Half, FVector(X, Y, 0.) + Half);
+    auto Part = [&](double DX, double DY, double Z, FVector Dimensions, uint32 Finish, double Slope = 0.)
+    {
+        Place({X + DX, Y + Side * DY, Z}, Dimensions, Finish,
+              FRotator(0, 0, Side * Slope), Box, &Block.Pieces);
+    };
+    Part(0, 0, Height * .5 - 9, {Width, 1800, Height + 18}, bWorkshop ? Rust : Color);
+    Part(0, 0, 26, {Width + 12., 1810, 54}, Iron);
+    if (bWorkshop)
+    {
+        for (int32 S : {-1, 1})
+        {
+            Part(0, S * 475., Height + 106., {Width + 80., 985, 20}, Tin, S * 14.);
+            for (int32 Rib = -6; Rib <= 6; ++Rib)
+                Part(Rib * 142., S * 475., Height + 120., {9, 985, 12}, Bone, S * 14.);
+            Part(S * (Width * .5 - 19.), 0, Height + 54., {38, 1170, 115}, Rust);
+            Part(S * (Width * .5 - 19.), 0, Height + 147., {38, 585, 90}, Rust);
+            Part(S * 428., -910, 215, {646, 25, 430}, Bone);
+            for (int32 J = 1; J <= 8; ++J)
+                Part(S * 428., -925, J * 47., {646, 9, 7}, Tin);
+            Part(S * 428., -932, 301, {583, 9, 65}, Glass);
+        }
+    }
+    else
+    {
+        Part(0, 0, Height, {Width + 35., 1835, 38}, Bone);
+        Part(0, 0, Height + 22., {Width - 56., 1740, 10}, Iron);
+        Part(Width * .26, 260, Height + 86., {270, 245, 120}, Tin);
+        Part(Width * .26, 260, Height + 147., {209, 180, 6}, Iron);
+        Part(0, -915, 186, {Width - 115., 36, 275}, Glass);
+        for (int32 J = -3; J <= 3; ++J)
+        {
+            const double DX = J * Width * .135;
+            Part(DX, -943, 175, {16, 25, 350}, Bone);
+            if (Height > 650.)
+            {
+                Part(DX, -908, 565, {139, 20, 218}, Bone);
+                Part(DX, -923, 565, {119, 17, 194}, Glass);
+                Part(DX, -934, 584, {122, 6, 8}, Bone);
+            }
+        }
+        Part(0, -937, 137, {149, 32, 270}, Wood);
+        Part(0, -957, 155, {119, 14, 185}, Glass);
+        Part(0, -1003, 343, {Width - 70., 214, 21}, Rust, -12.);
+        Part(0, -1104, 305, {Width - 70., 12, 40}, Rust);
+        Part(0, -943, 385, {Width - 25., 98, 19}, Bone);
+    }
+}
+
+void AStormStreet::BuildOutskirts()
+{
+    using namespace Street;
+    // Raised grain bins, gantries and a central concrete elevator anchor the horizon.
+    for (int32 Row : {-1, 1})
+    {
+        for (int32 I = 0; I < 4; ++I)
+        {
+            const double X = 14400. + I * 1260.;
+            const double Y = Row * 3190.;
+            Place({X, Y, 1490}, {1190, 1190, 3000}, Bone, {}, Drum);
+            Place({X, Y, 3230}, {1220, 1220, 485}, Tin, {}, Cone);
+            for (int32 Ring = 1; Ring <= 8; ++Ring)
+                Place({X, Y, Ring * 365.}, {1202, 1202, 20}, Tin, {}, Drum);
+        }
+        Place({16300, Row * 3190., 3550}, {5520, 178, 172}, Iron);
+        Place({19000, Row * 3190., 1950}, {1020, 1750, 3920}, 0xb7b6a8);
+        Place({19000, Row * 3190., 3900}, {1140, 1940, 220}, Tin);
+    }
+
+    FBlock& Tower = Blocks.AddDefaulted_GetRef();
+    Tower.Bounds = FBox(FVector(8420, -7180, -30), FVector(9980, -5620, 4000));
+    for (int32 I = 0; I < 4; ++I)
+    {
+        const double A = I * UE_DOUBLE_HALF_PI;
+        Place({9200 + 485 * FMath::Cos(A), -6400 + 485 * FMath::Sin(A), 1580},
+              {60, 60, 3200}, Iron, {}, Drum, &Tower.Pieces);
+    }
+    Place({9200, -6400, 3130}, {1490, 1490, 956}, Bone, {}, Drum, &Tower.Pieces);
+    Place({9200, -6400, 3250}, {1510, 1510, 164}, Rust, {}, Drum, &Tower.Pieces);
+    Place({9200, -6400, 3790}, {1530, 1530, 395}, Iron, {}, Cone, &Tower.Pieces);
+
+    for (int32 Side : {-1, 1})
+    {
+        for (int32 I = -10; I <= 10; ++I)
+        {
+            const double X = I * 2600.;
+            if (I != 0 && FMath::Abs(I) != 3)
+            {
+                const double Height = Random.FRandRange(320.f, 810.f);
+                Place({X, Side * 9300., Height * .5 - 15.}, {2030, 1620, Height}, I % 2 ? Wood : Bone);
+                Place({X, Side * 9300., Height}, {2110, 1700, 46}, Iron);
+            }
+            const double Y = Side * Random.FRandRange(10500.f, 12900.f);
+            for (int32 N = 0; N < 4; ++N)
+            {
+                const double TreeX = X + N * 624.;
+                const double H = Random.FRandRange(500.f, 1330.f);
+                Place({TreeX, Y, H * .25}, {48, 48, H * .6}, Wood, {}, Drum);
+                Place({TreeX, Y, H * .68}, {H * .67, H * .73, H * .84}, I % 3 ? 0x48553d : 0x686838, {}, Ball);
+            }
+        }
+        for (int32 I = -20; I <= 20; ++I)
+        {
+            Place({I * 1730., Side * 22000., -12}, {1710, 20000, 9}, I % 2 ? 0xb09753 : 0x8e7d47);
+        }
+    }
+}
+
+void AStormStreet::BuildTarget(double X, double Y, bool bBarrel)
+{
+    using namespace Street;
+    FTarget& Target = Targets.AddDefaulted_GetRef();
+    Target.Center = FVector(X, Y, 0);
+    auto Part = [&](double DX, double DY, double Z, FVector Size, uint32 Tint, int32 Shape)
+    {
+        Place({X + DX, Y + DY, Z}, Size, Tint, FRotator::ZeroRotator, Shape, &Target.Pieces, true);
+    };
+    if (bBarrel)
+    {
+        Part(0, 0, 8, {130, 130, 14}, Iron, Drum);
+        for (int32 I = 0; I < 5; ++I)
+            Part(0, 0, 29. + 28. * I, {105, 105, 28}, I % 2 ? 0xfff4dc : Orange, Drum);
+    }
+    else
+    {
+        for (int32 Side : {-1, 1})
+        {
+            Part(0, Side * 91., 8, {92, 26, 16}, Iron, Box);
+            Part(0, Side * 91., 86, {14, 17, 153}, Wood, Box);
+        }
+        for (int32 J = -2; J <= 2; ++J)
+        {
+            Part(-13, J * 48., 123, {12, 48, 65}, J % 2 ? 0xfff4dc : Orange, Box);
+        }
+        Part(-13, 0, 61, {12, 240, 28}, Orange, Box);
+    }
+}
+
+void AStormStreet::BreakTarget(FTarget& Target, const FVector& Ground, float Power)
+{
+    Target.bBroken = true;
+    ++BrokenCount;
+    const FVector Inward = (Ground - Target.Center).GetSafeNormal2D();
+    const FVector Tangent(Inward.Y, -Inward.X, 0);
+    for (const FPiece& Piece : Target.Pieces)
+    {
+        const FVector V = Inward * Random.FRandRange(510, 1050) + Tangent * Random.FRandRange(600, 1370)
+                        + FVector::UpVector * Random.FRandRange(540, 1170);
+        Shards.Add(FShard{Piece, Piece.Original, V * FMath::Sqrt(Power), Random.VRand(), static_cast<float>(Random.FRandRange(3., 12.))});
+    }
+}
+
+void AStormStreet::Step(float Dt, const FVector& Ground, float Radius, float Power)
+{
+    if (Dt <= 0 || Radius <= 0) return;
+    for (FTarget& Target : Targets)
+    {
+        if (Target.bBroken) continue;
+        const double Distance = FVector::Dist2D(Target.Center, Ground);
+        const float Load = Power * FMath::Clamp(1.f - float(Distance / Radius), 0.f, 1.f);
+        Target.Stress = FMath::Max(0.f, Target.Stress + Dt * (Load - .08f));
+        if (Target.Stress >= .075f && Power > 0.f)
+            BreakTarget(Target, Ground, Power);
+    }
+
+    TSet<UInstancedStaticMeshComponent*> Changed;
+    for (int32 I = Shards.Num() - 1; I >= 0; --I)
+    {
+        FShard& Shard = Shards[I];
+        Shard.Age += Dt;
+        FVector P = Shard.Pose.GetLocation();
+        const FVector Offset = Ground - P;
+        const FVector Inward = Offset.GetSafeNormal2D();
+        const FVector Tangent(Inward.Y, -Inward.X, 0);
+        const double Flow = FMath::Max(0., 1. - Offset.Size2D() / (Radius * 1.6))
+                          * FMath::Max(0., 1. - Shard.Age / 1.85) * Power;
+        const FVector Wind = (1700 * Inward + 1530 * Tangent + FVector(0, 0, 1550)) * Flow;
+        Shard.Velocity += (Wind - FVector(0, 0, 980) - Shard.Velocity * .36) * Dt;
+        P += Shard.Velocity * Dt;
+        Shard.Pose.SetRotation((FQuat(Shard.Axis, Shard.Spin * Dt) * Shard.Pose.GetRotation()).GetNormalized());
+        const double Floor = Shard.Pose.GetScale3D().GetMin() * 50. + 2.;
+        const bool bLanded = P.Z <= Floor && Shard.Velocity.Z < 0;
+        if (bLanded)
+        {
+            P.Z = Floor;
+            const FVector Size = Shard.Pose.GetScale3D();
+            const FRotator Rest(Size.X < Size.Z ? 90. : 0., Shard.Pose.Rotator().Yaw, 0.);
+            Shard.Pose.SetRotation(Rest.Quaternion());
+        }
+        Shard.Pose.SetLocation(P);
+        Shard.Piece.Mesh->UpdateInstanceTransform(Shard.Piece.Index, Shard.Pose, false, false, true);
+        Changed.Add(Shard.Piece.Mesh);
+        if (bLanded) Shards.RemoveAtSwap(I);
+    }
+    for (auto* Mesh : Changed) Mesh->MarkRenderStateDirty();
+}
+
+void AStormStreet::ResetStreet()
+{
+    Shards.Reset();
+    BrokenCount = 0;
+    Random.Initialize(1337);
+    for (FTarget& Target : Targets)
+    {
+        Target.Stress = 0;
+        if (!Target.bBroken) continue;
+        Target.bBroken = false;
+        for (const FPiece& Piece : Target.Pieces)
+            Piece.Mesh->UpdateInstanceTransform(Piece.Index, Piece.Original, false, true, true);
+    }
+}
+
+void AStormStreet::UpdateOcclusion(const FVector& Eye, const FVector& Ground)
+{
+    for (FBlock& Block : Blocks)
+    {
+        const bool bCovered = FMath::LineBoxIntersection(Block.Bounds, Eye, Ground, Ground - Eye);
+        if (Block.bHidden == bCovered) continue;
+        Block.bHidden = bCovered;
+        for (const FPiece& Piece : Block.Pieces)
+        {
+            FTransform Pose = Piece.Original;
+            if (bCovered) Pose.AddToTranslation(FVector(0, 0, -Block.Bounds.Max.Z - 100.));
+            Piece.Mesh->UpdateInstanceTransform(Piece.Index, Pose, false, true, true);
+        }
+    }
+}
