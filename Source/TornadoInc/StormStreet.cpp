@@ -21,7 +21,7 @@ namespace Street
 {
     constexpr int32 Box = 0, Drum = 1, Ball = 2, Cone = 3;
     constexpr uint32 Iron = 0x3d4649, Glass = 0x293d47, Bone = 0xd5ceb7, Wood = 0x76533d;
-    constexpr uint32 Tin = 0x808c90, Rust = 0x984133, Asphalt = 0x44494c, Orange = 0xff7118;
+    constexpr uint32 Tin = 0x808c90, Rust = 0x984133, Asphalt = 0x42484d, Orange = 0xff7118;
     const FVector Supports[] = {{14400, 2200, 0}, {16920, 2200, 0}, {19000, 2200, 0}};
 
     FLinearColor Pigment(uint32 RGB)
@@ -47,9 +47,9 @@ AStormStreet::AStormStreet()
     Sun->SetupAttachment(RootComponent);
     Sun->SetMobility(EComponentMobility::Movable);
     Sun->SetRelativeRotation(FRotator(-13, -151, 0));
-    Sun->SetIntensity(18.f);
-    Sun->SetLightColor(Street::Pigment(0xffd6a0));
-    Sun->SetLightSourceAngle(2.2f);
+    Sun->SetIntensity(15.5f);
+    Sun->SetLightColor(Street::Pigment(0xffdaa9));
+    Sun->SetLightSourceAngle(1.35f);
     Sun->SetAtmosphereSunLight(true);
     Sun->SetDynamicShadowDistanceMovableLight(26000.f);
     Sun->SetDynamicShadowCascades(4);
@@ -73,10 +73,10 @@ AStormStreet::AStormStreet()
 
     auto* Mist = CreateDefaultSubobject<UExponentialHeightFogComponent>(TEXT("RainHaze"));
     Mist->SetupAttachment(RootComponent);
-    Mist->SetFogDensity(0.016f);
+    Mist->SetFogDensity(0.032f);
     Mist->SetFogHeightFalloff(0.13f);
-    Mist->SetStartDistance(7500.f);
-    Mist->SetFogInscatteringColor(FLinearColor(0.13f, 0.17f, 0.21f));
+    Mist->SetStartDistance(4100.f);
+    Mist->SetFogInscatteringColor(FLinearColor(0.17f, 0.20f, 0.23f));
 
     auto* Grade = CreateDefaultSubobject<UPostProcessComponent>(TEXT("StormExposure"));
     Grade->SetupAttachment(RootComponent);
@@ -96,7 +96,13 @@ AStormStreet::AStormStreet()
     Lens.bOverride_AmbientOcclusionRadius = true;
     Lens.AmbientOcclusionRadius = 95.f;
     Lens.bOverride_BloomIntensity = true;
-    Lens.BloomIntensity = .32f;
+    Lens.BloomIntensity = .28f;
+    Lens.bOverride_ColorSaturation = true;
+    Lens.ColorSaturation = FVector4(1., .98, .98, .86);
+    Lens.bOverride_ColorContrast = true;
+    Lens.ColorContrast = FVector4(1., 1., 1., 1.05);
+    Lens.bOverride_VignetteIntensity = true;
+    Lens.VignetteIntensity = .28f;
 }
 
 void AStormStreet::Place(FVector Center, FVector Size, uint32 Color, FRotator Rotation,
@@ -217,15 +223,17 @@ void AStormStreet::BuildRoads()
 {
     using namespace Street;
     Obstacle({0, 0, -68}, {400000, 400000, 100}, true);
-    Place({0, 0, -218}, {400000, 400000, 400}, 0x796f4c);
+    Place({0, 0, -218}, {400000, 400000, 400}, 0x635f48);
     for (int32 X : {-7350, 0, 7350})
     {
         Place({double(X), 0, -10}, {1590, 39000, 18}, Asphalt);
         Obstacle({double(X), 0, -25}, {1590, 39000, 48}, true);
         for (int32 I = -30; I <= 30; ++I)
         {
-            if (FMath::Abs(I) > 1 && FMath::Abs(FMath::Abs(I) - 7) > 1)
-                Place({double(X), I * 600., 0}, {15, 270, 2}, Bone);
+            if (FMath::Abs(I) <= 1 || FMath::Abs(FMath::Abs(I) - 7) <= 1) continue;
+            Place({double(X), I * 600., 0}, {18, 282, 2}, Bone);
+            for (int32 Side : {-1, 1})
+                Place({X + Side * 709., I * 600., 0}, {16, 599, 2}, Bone);
         }
     }
     for (int32 Row : {-1, 0, 1})
@@ -237,9 +245,12 @@ void AStormStreet::BuildRoads()
         {
             for (int32 Span : {-1, 1})
             {
+                // Continue both stripes beyond the junction to guide aerial route planning.
+                Place({Span * 20000., Y + Side * 702., 1}, {23500, 17, 2}, Bone);
+                Place({Span * 20000., Y + Side * 18., 1}, {23500, 14, 2}, Row ? Bone : 0xffc139);
                 const double X = Span * 3675.;
-                Place({X, Y + Side * 702., 1}, {5500, 12, 2}, Bone);
-                Place({X, Y + Side * 14., 1}, {5500, 11, 2}, Row == 0 ? 0xffc139 : Bone);
+                Place({X, Y + Side * 702., 1}, {5500, 17, 2}, Bone);
+                Place({X, Y + Side * 18., 1}, {5500, 14, 2}, Row == 0 ? 0xffc139 : Bone);
                 Place({X, Y + Side * 895., -2}, {5740, 190, 34}, 0xa9a394);
                 Place({X, Y + Side * 797., 4}, {5740, 24, 29}, Bone);
                 Obstacle({X, Y + Side * 887., -2}, {5740, 206, 34}, true);

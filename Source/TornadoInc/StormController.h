@@ -91,6 +91,7 @@ private:
     float Orbit = 0.f;
     float Zoom = 0.f;
     float ZoomGoal = 0.f;
+    float ZoomLead = 0.f;
     float AnimationTime = 0.f;
     float MotionBlend = 0.f;
     float VisualTime = 0.f;
@@ -127,6 +128,24 @@ private:
     void RunRescueChecks(int32 Frame);
     void CheckMixer();
     void RunPhysicsChecks(float Dt);
+    void RecordFootage(float Dt);
+    bool bFilming = false;
+    struct FFilm
+    {
+        int32 Warmup = 0;
+        int32 Tick = 0;
+        int32 Captures = 0;
+        int32 AerialTicks = 0;
+        double PreviousRange = 0.;
+        double PeakRatio = 1.;
+        bool bFraming = true;
+        bool bCadence = true;
+        bool bPopulation = true;
+        bool bLift = false;
+        bool bTear = false;
+        bool bSteered = false;
+        FString Report;
+    } Film;
     bool bPhysicsCheck = false;
     bool bComparePhysics = false;
     struct FReplay

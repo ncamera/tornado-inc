@@ -13,7 +13,7 @@ if (!(Test-Path -LiteralPath "$binaries/TornadoInc-Win64-Shipping.exe" -PathType
     (Test-Path -LiteralPath "$binaries/TornadoInc.exe")) {
     throw 'Refusing to launch an unverified or Development package. Rebuild as Shipping.'
 }
-if ($exe.VersionInfo.ProductName -cne 'Tornado Inc QA v3') {
+if ($exe.VersionInfo.ProductName -cne 'Tornado Inc QA v4') {
     throw 'This package needs a different version of the QA launcher. Use the test script from its own revision.'
 }
 $profilePath = Join-Path ([IO.Path]::GetFullPath($Profiles)) ([guid]::NewGuid().ToString('N'))
@@ -63,7 +63,7 @@ $expected = @('street and ready state', 'enter, forward and wheel input',
               'chain expires', 'west sweep cover', 'strapped return', 'fast shape upgrade', 'retry keeps defense',
               'regular departure', 'short contact holds', 'wide cannot topple elevator', 'first pier', 'second pier', 'elevator victory',
               'ordinary route and credit', 'early departure', 'extended chain', 'straps resist wind',
-              'fast sweep fails', 'frame rate sweep', 'missed objective', 'cooked surface graphs',
+              'fast sweep fails', 'frame rate sweep', 'missed objective', 'workshop clearance', 'cooked surface graphs',
               'workshop intact', 'edge lift', 'fold paused', 'progressive release', 'exposed frame',
               'collapse at altitude', 'return to rubble', 'workshop retry',
               'pier and material contacts', 'stereo material mix', 'comfort controls', 'comfort escape',
@@ -76,7 +76,7 @@ $expected += 'safe journeys','opposite frontage','southern bypass','late road cl
 $actual = [regex]::Matches($log, 'StormCheck PASS ([^\r\n]+)') | ForEach-Object { $_.Groups[1].Value }
 if (($actual -join '|') -cne ($expected -join '|')) { throw "Unexpected checks $actual" }
 $frames = 'Ready','Pursuit','MainStreet','Oblique','Aerial','Paused','Results','Impact','GoalMet','Obstruction','Pole',
-          'Crossing','Roof','Sweep','Upgrade','Supports','Loss','Intact','Hinge','Hold','Tear','Rafters','Overhead','Debris',
+          'Crossing','Roof','Sweep','Upgrade','Supports','Loss','Cutaway','Intact','Hinge','Hold','Tear','Rafters','Overhead','Debris',
           'Restored','Close','CloseLift','CloseTear','Comfort','CaptionLift','CaptionPause','ComfortAerial','CaptionReward'
 $frames += 'Boarding','BusClose','RunToCover','ShelterRoute','Bypass'
 $launch[0] = '-CheckResume'

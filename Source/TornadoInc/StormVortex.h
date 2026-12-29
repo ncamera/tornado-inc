@@ -24,6 +24,9 @@ private:
     TObjectPtr<UProceduralMeshComponent> Cloud;
 
     UPROPERTY()
+    TObjectPtr<UProceduralMeshComponent> Bank;
+
+    UPROPERTY()
     TObjectPtr<UMaterialInterface> CloudMaterial;
 
     struct FParcel
@@ -38,4 +41,8 @@ private:
     TArray<FParcel> Parcels;
     TArray<FVector> Vertices;
     TArray<FVector2D> UVs;
+    TArray<FVector> ChipPositions;
+    TArray<FVector> ChipNormals;
+
+    void AnimateChips(float Radius, float Time, float MotionReduction);
 };

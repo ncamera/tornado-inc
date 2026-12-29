@@ -354,6 +354,19 @@ void AStormController::RunCrossingChecks()
         Verify(bFinished && Shops == 0 && ElevatorStage == 0, TEXT("missed objective"));
     }
     if (Frame == 1215) Capture(TEXT("Loss"));
+    if (Frame == 1216)
+    {
+        ShowMenu(true);
+        StartRun();
+        Ground = FVector(-4100, 280, 0);
+        Orbit = -97.f;
+    }
+    if (Frame == 1224)
+    {
+        Verify(Street->GetWorkshop()->HasWideCutaway() && !Shops &&
+            !Street->GetWorkshop()->ReleasedPanels(), TEXT("workshop clearance"));
+        Capture(TEXT("Cutaway"));
+    }
     // Keep the camera still at the roof line. At the center of the street a
     // wide vortex needs 1.25 seconds to lift the first corner of the workshop.
     const float FrameStep = Frame >= 1225 ? 1.f / 30.f : Dt;
@@ -821,7 +834,7 @@ void AStormController::RunRescueChecks(int32 Frame)
         Ground = FVector(3780, 1230, 0);
         Simulate(4.f, FVector2D::ZeroVector);
         Ground = FVector(1300, 2350, 0);
-        Zoom = ZoomGoal = .86f;
+        Zoom = ZoomLead = ZoomGoal = .86f;
         for (int32 I = 0; I < 90 && !Live.bCommitted; ++I) Simulate(.5f, FVector2D::ZeroVector);
     }
     if (Frame == 1935) Capture(TEXT("ShelterRoute"));

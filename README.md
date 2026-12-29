@@ -2,7 +2,7 @@
 
 Steer a tornado through a world that rebuilds against your last attack. Pull back from a collapsing roof to pick your next route while the clock keeps running.
 
-**P03.4 · The evacuation route.** Twelve residents now move between two stops, a school bus and local shelters. The driver reacts to the wind and to where buildings fall. The image below is concept art.
+**P03.5 · The eye of the storm.** Watch individual roof strips tear and tumble as the storm comes down Main Street. The offset pursuit camera keeps the wet lane in view, then moves continuously to an aerial view for route planning. The image below is concept art.
 
 ![The Crossing, close pursuit](concepts/the-crossing.png)
 
@@ -51,6 +51,14 @@ $stage = Join-Path $env:TEMP ("WindTest-" + [guid]::NewGuid())
 ./Tools/Test-WindTest.ps1 -Package "$stage/Windows" -Resolution 1920x1080 -Audio
 ./Tools/Test-StormPhysics.ps1 -Package "$stage/Windows"
 ```
+
+For a local silent gameplay recording, set `FFMPEG` to the path of a Windows FFmpeg executable with libx264. Use the v4 launcher from this revision. The recorder needs space for 360 full-size PNGs in a fresh profile. It prints the path to `Saved/Crossing.mp4` after checking the decoded frames.
+
+```powershell
+./Tools/Record-StormFootage.ps1 -Package "$stage/Windows" -FFmpeg $env:FFMPEG
+```
+
+The 12-second replay steps the physical world at 60 Hz and records every other frame with the HUD visible. For timing comparisons, use the separate real-time physics runs.
 
 The build script also runs the test once. Inspect the reported QA profile's screenshots and `Saved/WindTest.txt`. Each test launches the same Shipping build as the player with a disposable user directory. The root launcher uses Windows .NET Framework 4.x and keeps player settings in the checkpoint's `Player/Saved` directory. Keep all package files together and use a writable folder. Shipping excludes the Development trace listener. The game needs no inbound network access or firewall exceptions.
 

@@ -3,7 +3,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Windows.Forms;
 
-[assembly: System.Reflection.AssemblyProduct("Tornado Inc QA v3")]
+[assembly: System.Reflection.AssemblyProduct("Tornado Inc QA v4")]
 
 // A Shipping build normally shares local settings across all versions.
 // Give every package a private profile before launching the engine.
@@ -17,7 +17,7 @@ static class CheckpointLauncher
         string profile = Path.Combine(root, "Player");
         bool test = (args.Length == 2 || args.Length == 3) &&
             (args[0] == "-Check" || args[0] == "-CheckAudio" || args[0] == "-CheckResume" ||
-             args[0] == "-CheckPhysics" || args[0] == "-ComparePhysics");
+             args[0] == "-CheckPhysics" || args[0] == "-ComparePhysics" || args[0] == "-CheckFootage");
         if (!test && args.Length > 0 && (args[0].StartsWith("-Check", StringComparison.OrdinalIgnoreCase) ||
             args[0].StartsWith("-Compare", StringComparison.OrdinalIgnoreCase)))
             return 2;
@@ -31,6 +31,7 @@ static class CheckpointLauncher
             options += " -StormCheck -windowed -ResX=" + size.Split('x')[0] + " -ResY=" + size.Split('x')[1] +
                        " -unattended -RenderOffscreen -NoScreenMessages";
             options += args[0] == "-CheckAudio" ? " -StormAudioCheck" : " -NoSound";
+            if (args[0] == "-CheckFootage") options += " -StormFootage";
             if (args[0] == "-CheckResume") options += " -StormResumeCheck";
             if (args[0] == "-CheckPhysics" || args[0] == "-ComparePhysics") options += " -StormPhysicsCheck";
             if (args[0] == "-ComparePhysics") options += " -StormCompare";

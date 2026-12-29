@@ -7,6 +7,7 @@
 #include "StormEvacuation.h"
 #include "Camera/CameraTypes.h"
 #include "Engine/World.h"
+#include "Misc/App.h"
 #include "Kismet/GameplayStatics.h"
 #include "Kismet/KismetSystemLibrary.h"
 
@@ -44,6 +45,12 @@ void AStormController::BeginPlay()
     bResumeCheck = bChecking && FParse::Param(FCommandLine::Get(), TEXT("StormResumeCheck"));
     bPhysicsCheck = bChecking && FParse::Param(FCommandLine::Get(), TEXT("StormPhysicsCheck"));
     bComparePhysics = bPhysicsCheck && FParse::Param(FCommandLine::Get(), TEXT("StormCompare"));
+    bFilming = bChecking && FParse::Param(FCommandLine::Get(), TEXT("StormFootage"));
+    if (bFilming)
+    {
+        FApp::SetFixedDeltaTime(1. / 60.);
+        FApp::SetUseFixedTimeStep(true);
+    }
     if (bResumeCheck) CheckFrame = 1999;
     UE_LOG(LogTemp, Display, TEXT("WindTest ready, %d targets, save directory %s"), TargetCount, *FPaths::ProjectSavedDir());
 }
@@ -78,16 +85,21 @@ void AStormController::StartRun()
     bComfortOpen = false;
     Ground = FVector(-6200, 0, 0);
     Velocity = FVector::ZeroVector;
-    Orbit = Zoom = ZoomGoal = AnimationTime = 0.f;
+    Orbit = Zoom = ZoomLead = ZoomGoal = AnimationTime = 0.f;
     WindKph = bCrossing ? PeakWind() * 3.6f : 185.f;
     UpdateDistrictDisplay();
 }
 
 void AStormController::PlayerTick(float DeltaSeconds)
 {
-    if (bChecking && !bPhysicsCheck) QueueCheckInput();
+    if (bChecking && !bPhysicsCheck && !bFilming) QueueCheckInput();
     Super::PlayerTick(DeltaSeconds);
     if (!Street || !Vortex) return;
+    if (bFilming)
+    {
+        RecordFootage(DeltaSeconds);
+        return;
+    }
     if (bPhysicsCheck)
     {
         RunPhysicsChecks(DeltaSeconds);
@@ -254,15 +266,23 @@ void AStormController::FrameStorm(float Dt)
         const float Elapsed = Dt * FMath::Sqrt(PeakWind() / 84.f);
         AnimationTime += Elapsed;
         VisualTime += Elapsed * (1.f - .42f * MotionBlend);
-        const float Smoothed = FMath::Lerp(Zoom, ZoomGoal, 1.f - FMath::Exp(-7.f * Dt));
+        // Two coupled first-order filters with an exact solution for a held target.
+        // Step commands start gently. Reversals retain momentum and stay within the zoom limits.
+        const float Step = 8.4f * Dt;
+        const float Decay = FMath::Exp(-Step);
+        const float Smoothed = ZoomGoal + (Zoom - ZoomGoal + (ZoomLead - ZoomGoal) * Step) * Decay;
+        ZoomLead = ZoomGoal + (ZoomLead - ZoomGoal) * Decay;
         Zoom = FMath::Lerp(Smoothed, FMath::FInterpConstantTo(Zoom, Smoothed, Dt, .72f), MotionBlend);
     }
     const FRotator Heading(0, Orbit, 0);
     const double CameraShape = bCrossing ? FMath::Lerp(Shape, 1.f, MotionBlend) : 0.;
-    const double Distance = FMath::Lerp(2450. + 850. * CameraShape, bCrossing ? 16000. : 12000., Zoom);
+    const double NearDistance = 2450. + 850. * CameraShape;
+    // Equal zoom increments give equal magnification ratios at either end.
+    const double Distance = NearDistance * FMath::Pow((bCrossing ? 16000. : 12000.) / NearDistance, double(Zoom));
     const double Tilt = FMath::Lerp(bCrossing ? 21. : 24., 65., Zoom);
     const double Angle = FMath::DegreesToRadians(Tilt);
-    const double Offset = FMath::Lerp(bCrossing ? 0.30 - .11 * CameraShape : 0.21, 0.07, Zoom);
+    // Keep the ground contact near the left third at both widths. Recenter gradually at altitude.
+    const double Offset = FMath::Lerp(bCrossing ? .334 + .025 * CameraShape : .21, .07, Zoom);
     Eye = Ground + Heading.RotateVector(FVector(-FMath::Cos(Angle), Offset, FMath::Sin(Angle)) * Distance);
     ViewAngles = FRotator(-Tilt + FMath::Lerp(bCrossing ? 11. : 9., 3., Zoom), Orbit, 0);
     Street->UpdateOcclusion(Eye, Ground);

@@ -46,15 +46,30 @@ float low = StormField(p / float2(430.0, 260.0));
 float mid = StormField(p / 119.0 + 12.0);
 float chip = StormField(p / 15.0);
 float grit = StormField(p / 3.5 + 46.0);
-float level = low * 0.59 + mid * 0.29 + chip * 0.09 + grit * 0.03;
-float pool = smoothstep(0.51, 0.59, level);
+// Long shallow wheel ruts collect water along the travel direction. Average
+// the wet/dry boundary over a pixel at altitude, retaining visible markings.
+float dy = abs(p.y - clamp(round(p.y / 4210.0), -1.0, 1.0) * 4210.0);
+float dx = abs(p.x - clamp(round(p.x / 7350.0), -1.0, 1.0) * 7350.0);
+float lane = dy < 805.0 ? dy : dx;
+float2 road = dy < 805.0 ? p : p.yx;
+float wear = StormField(road / float2(390.0, 21.0));
+float track = abs(frac((lane + 16.0 * (wear - 0.5)) / 350.0) - 0.5);
+float rut = 1.0 - smoothstep(0.03, 0.12, abs(track - 0.235));
+float level = low * 0.44 + mid * 0.25 + chip * 0.08 + grit * 0.03 + wear * 0.2 + rut * 0.055;
+float pixel = max(fwidth(p.x), fwidth(p.y));
+float aerial = smoothstep(8.0, 28.0, pixel);
+float edge = 0.075 + 0.115 * aerial;
+float pool = smoothstep(0.49 - edge, 0.49 + edge, level);
 float2 gravel = float2(grit, chip) - 0.5;
 float2 wave = float2(StormField(p / float2(50.0, 11.0)), mid) - 0.5;
 StormN = normalize(float3(lerp(gravel * 0.34, wave * 0.036, pool), 1.0));
-StormR = lerp(0.39 + grit * 0.24, 0.086 + 0.065 * mid, pool);
+StormR = lerp(0.365 + grit * 0.18, 0.092 + 0.071 * mid, pool) + 0.06 * aerial;
 StormM = 0.0;
 float aggregate = 0.57 + 0.29 * grit + 0.38 * chip + 0.16 * mid;
-return saturate(StormTint.rgb * lerp(aggregate, 0.47, pool));
+float paint = smoothstep(0.28, 0.55, max(StormTint.r, StormTint.g));
+float value = lerp(aggregate, 0.59 + 0.08 * wear, pool);
+value *= lerp(1.0, 0.89 + 0.13 * chip, rut);
+return saturate(StormTint.rgb * lerp(value, 0.81 + 0.17 * chip, paint));
 )");
 
     // Grain follows U. Keep broad changes in the wood even when fine growth rings fade.
@@ -184,6 +199,8 @@ int32 UStormMaterialsCommandlet::Main(const FString& Params)
 {
 #if WITH_EDITOR
     using namespace StormSurfaces;
+    if (FParse::Param(*Params, TEXT("PavementOnly")))
+        return Write(TEXT("M_Asphalt"), Asphalt) ? 0 : 1;
     if (Write(TEXT("M_Asphalt"), Asphalt) && Write(TEXT("M_Steel"), Steel)
         && Write(TEXT("M_Timber"), Timber) && Write(TEXT("M_Leaves"), nullptr))
         return 0;

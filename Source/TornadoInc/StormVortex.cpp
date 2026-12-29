@@ -10,10 +10,10 @@ namespace StormCloud
     constexpr int32 Columns = 4;
     constexpr int32 Rows = 8;
     constexpr int32 TileSize = 128;
-    constexpr int32 VaporCount = 390;
+    constexpr int32 VaporCount = 448;
     constexpr int32 DustCount = 112;
-    constexpr int32 DebrisCount = 144;
-    constexpr int32 Count = VaporCount + DustCount + DebrisCount;
+    constexpr int32 DebrisCount = 176;
+    constexpr int32 Count = VaporCount + DustCount;
 
     // Different densities share a single translucent draw. The soft edges leave
     // enough padding for bilinear filtering, even on thin strands of vapor.
@@ -22,8 +22,8 @@ namespace StormCloud
         constexpr int32 Width = TileSize * Columns;
         constexpr int32 Height = TileSize * Rows;
         const FColor Palette[Rows] = {
-            {41, 42, 41, 240}, {78, 78, 76, 194}, {174, 165, 146, 106}, {171, 160, 141, 47},
-            {92, 76, 64, 115}, {179, 145, 111, 84}, {42, 37, 33, 255}, {182, 130, 81, 255}
+            {38, 39, 39, 229}, {76, 77, 76, 168}, {144, 135, 119, 93}, {122, 117, 109, 46},
+            {95, 76, 62, 116}, {168, 139, 108, 72}, {56, 50, 45, 147}, {126, 106, 89, 42}
         };
         TArray<FColor> Pixels;
         Pixels.SetNumUninitialized(Width * Height);
@@ -35,7 +35,11 @@ namespace StormCloud
                 const FColor Base = Palette[Row];
                 const float U = 2.f * ((X % TileSize + .5f) / TileSize) - 1.f;
                 const float V = 2.f * ((Y % TileSize + .5f) / TileSize) - 1.f;
-                FVector2D P = FVector2D(X, Y) * .034;
+                // A sheared density field stretches wisps along the flow and
+                // breaks up the repeated round lobes of a radial falloff.
+                const bool bAir = Row < 4;
+                const float Curl = .27f * U * U - .09f;
+                FVector2D P(X * (bAir ? .022 : .035), Y * .046 + Curl * (bAir ? 3.2 : 1.3));
                 float Noise = 0.f;
                 for (float Weight = 1.f; Weight > .04f; Weight *= .54f)
                 {
@@ -44,10 +48,10 @@ namespace StormCloud
                 }
 
                 const float Edge = 1.f - (U * U + V * V);
-                const float Coverage = Row >= 6
-                    ? FMath::Clamp((.88f - FMath::Max(FMath::Abs(U), FMath::Abs(V + .17f * U)) + .09f * Noise) * 30.f, 0.f, 1.f)
-                    : FMath::SmoothStep(0.f, .58f, Edge) * FMath::Clamp(Edge + Noise * .85f, 0.f, 1.f);
-                const float Light = FMath::Clamp(.93f + .46f * Noise - .15f * V, .45f, 1.22f);
+                const float Body = 1.f - U * U - FMath::Square(V + Curl);
+                const float Coverage = FMath::SmoothStep(.02f, .58f, Edge) *
+                    FMath::Clamp(Body + Noise * .81f, 0.f, 1.f);
+                const float Light = FMath::Clamp(.95f + .42f * Noise - .13f * V, .45f, 1.2f);
                 Pixels[Y * Width + X] = FColor(uint8(Base.R * Light), uint8(Base.G * Light),
                     uint8(Base.B * Light), uint8(Base.A * Coverage));
             }
@@ -72,30 +76,31 @@ namespace StormCloud
         {
             const double Azimuth = UE_DOUBLE_TWO_PI * (X + .5) / W;
             const FVector Direction(FMath::Cos(Azimuth), FMath::Sin(Azimuth), 0);
-            const float Sun = FMath::Pow(float(FMath::Max(0., Direction.X * .875 + Direction.Y * .484)), 17.f);
+            const float Sun = FMath::Pow(float(FMath::Max(0., Direction.X * .875 + Direction.Y * .484)), 20.f);
             for (int32 Y = 0; Y < H; ++Y)
             {
                 const float Elevation = 0.7f * (1.f - (Y + .5f) / H);
-                FVector Pos = Direction * 5. + FVector(4.16, 31., 9.4 * Elevation);
+                FVector Pos = Direction * 7. + FVector(4.16, 31., 12.4 * Elevation);
                 float Turbulence = 0;
                 for (float Weight = 1; Weight > .018f; Weight *= .54f)
                 {
                     Turbulence += Weight * FMath::PerlinNoise3D(Pos);
                     Pos = FVector(Pos.Y, Pos.Z, Pos.X) * 2.06 + FVector(8.13, 1.27, 72.);
                 }
-                const float Base = Elevation - (.095f + .155f * Sun) + .105f * Turbulence;
-                const float Mask = FMath::SmoothStep(-.045f, .036f, Base);
-                const float Rim = (1.f - FMath::SmoothStep(-.01f, .09f, Base)) * (.22f + .78f * Sun);
-                const float Value = FMath::Clamp(58.f - 36.f * Turbulence + Rim * 111.f, 20.f, 212.f);
-                Pixels[Y * W + X] = FColor(uint8(Value * (.84f + .34f * Rim)), uint8(Value * .96f),
-                    uint8(Value * (1.04f - Rim * .36f)), uint8(Mask * 250.f));
+                const float Base = Elevation - (.080f + .159f * Sun) + .075f * Turbulence;
+                const float Mask = FMath::SmoothStep(-.022f, .027f, Base) * FMath::SmoothStep(.018f, .061f, Elevation);
+                const float Rim = (1.f - FMath::SmoothStep(-.008f, .075f, Base)) * (.18f + .82f * Sun);
+                const float Value = FMath::Clamp(40.f - 52.f * Turbulence + Rim * 132.f, 13.f, 200.f);
+                Pixels[Y * W + X] = FColor(uint8(Value * (.83f + .41f * Rim)), uint8(Value * .95f),
+                    uint8(Value * (1.02f - Rim * .45f)), uint8(Mask * 255.f));
             }
         }
         const TConstArrayView64<uint8> Bytes(reinterpret_cast<const uint8*>(Pixels.GetData()), Pixels.Num() * sizeof(FColor));
-        auto* Bank = UTexture2D::CreateTransient(W, H, PF_B8G8R8A8, NAME_None, Bytes);
-        Bank->AddressY = TA_Clamp;
-        Bank->UpdateResource();
-        return Bank;
+        auto* Texture = UTexture2D::CreateTransient(W, H, PF_B8G8R8A8, NAME_None, Bytes);
+        Texture->AddressY = TA_Clamp;
+        Texture->SRGB = true;
+        Texture->UpdateResource();
+        return Texture;
     }
 }
 
@@ -122,8 +127,9 @@ void AStormVortex::BeginPlay()
     Material->SetVectorParameterValue(TEXT("TintColorAndOpacity"), FLinearColor::White);
     Material->SetScalarParameterValue(TEXT("OpacityFromTexture"), 1.f);
     Cloud->SetMaterial(0, Material);
+    Cloud->SetMaterial(1, LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Storm/M_Leaves.M_Leaves")));
 
-    auto* Bank = NewObject<UProceduralMeshComponent>(this);
+    Bank = NewObject<UProceduralMeshComponent>(this);
     AddInstanceComponent(Bank);
     Bank->SetupAttachment(Cloud);
     Bank->SetCollisionEnabled(ECollisionEnabled::NoCollision);
@@ -141,23 +147,36 @@ void AStormVortex::BeginPlay()
     TArray<FVector> Corners;
     TArray<FVector2D> Mapping;
     TArray<int32> Indices;
+    // Keep low rays beyond the distant buildings, then fold the upper shelf
+    // inward above the silos. A single distant cylinder loses its entire
+    // underside in the exponential rain haze.
+    constexpr int32 Rings = 14;
     for (int32 I = 0; I <= 96; ++I)
     {
         const double U = I / 96.;
         const double A = UE_DOUBLE_TWO_PI * U;
-        const FVector P = FVector(FMath::Cos(A), FMath::Sin(A), 0) * 80000.;
-        const int32 J = Corners.Num();
-        Corners.Add(P + FVector(0, 0, 56000));
-        Corners.Add(P);
-        Mapping.Emplace(U, 0.);
-        Mapping.Emplace(U, 1.);
-        if (I) Indices.Append({J - 2, J - 1, J + 1, J - 2, J + 1, J});
+        for (int32 Ring = 0; Ring <= Rings; ++Ring)
+        {
+            const double V = double(Ring) / Rings;
+            const double Slope = .7 * (1. - V);
+            const double Range = FMath::Clamp(2700. / FMath::Max(.10, Slope), 8300., 26500.);
+            const int32 J = Corners.Num();
+            Corners.Add(FVector(FMath::Cos(A), FMath::Sin(A), Slope) * Range);
+            Mapping.Emplace(U, V);
+            if (I && Ring)
+            {
+                const int32 Previous = J - Rings - 1;
+                Indices.Append({Previous - 1, Previous, J, Previous - 1, J, J - 1});
+            }
+        }
     }
     Bank->CreateMeshSection(0, Corners, Indices, {}, Mapping, {}, {}, false);
 
     Parcels.Reserve(StormCloud::Count);
     Vertices.Reserve(4 * StormCloud::Count);
     UVs.Reserve(4 * StormCloud::Count);
+    ChipPositions.Reserve(6 * StormCloud::DebrisCount);
+    ChipNormals.Reserve(6 * StormCloud::DebrisCount);
 }
 
 void AStormVortex::Animate(const FVector& Ground, float Radius, float Seconds, const FVector& Eye, float MotionReduction)
@@ -167,75 +186,81 @@ void AStormVortex::Animate(const FVector& Ground, float Radius, float Seconds, c
     // Evaluate trajectories analytically. A paused frame or a replay at the
     // same time samples the same wisps without a second simulation clock.
     const FVector ToEye = Eye - Ground;
+    Bank->SetRelativeLocation(ToEye);
     const FVector View = ToEye.GetSafeNormal(UE_SMALL_NUMBER, FVector::BackwardVector);
     const FVector Right = FVector::CrossProduct(View, FVector::UpVector).GetSafeNormal(UE_SMALL_NUMBER, FVector::RightVector);
     const FVector Up = FVector::CrossProduct(Right, View);
     const float Time = Seconds;
     const float CoreRadius = 850.f + (Radius - 850.f) * .38f;
+    const float Aerial = FMath::SmoothStep(.48f, .87f, float(View.Z));
     FRandomStream Stream(1409);
     Parcels.Reset();
 
     for (int32 Index = 0; Index < Count; ++Index)
     {
-        const bool bDebris = Index >= VaporCount + DustCount;
-        const bool bDust = !bDebris && Index >= VaporCount;
-        const bool bStrand = Index < VaporCount && Index % 5 == 0;
-        const float Speed = bDebris ? .36f : bDust ? .54f : .085f;
+        const bool bDust = Index >= VaporCount;
+        const bool bSpray = bDust && Index % 4 == 0;
+        const bool bStrand = !bDust && Index % 5 == 0;
+        const float Speed = bDust ? .55f : .077f;
         const float Life = FMath::Frac(Stream.FRand() + Time * Speed * Stream.FRandRange(.89f, 1.13f));
-        const float Angle = Stream.FRand() * UE_TWO_PI + Time * .77f +
-            (bDebris || bDust ? Life * 5.f : 4.3f * FMath::Loge(1.f + 9.f * Life));
+        const float Angle = Stream.FRand() * UE_TWO_PI + Time * .64f +
+            (bDust ? 3.f * Life + 3.f * Life * Life : 5.2f * FMath::Loge(1.f + 9.f * Life));
         float Sin, Cos;
         FMath::SinCos(&Sin, &Cos, Angle);
         const FVector Radial(Cos, Sin, 0);
-        const float Sun = FMath::Max(0.f, Cos * .53f + Sin * .85f);
+        const float Sun = FMath::Max(0.f, Cos * .875f + Sin * .484f);
         float H, Orbit, Length, Width;
         int32 Row;
-        if (bDebris)
+        if (bDust)
         {
-            H = .02f + Life * Stream.FRandRange(.45f, 2.5f);
-            Orbit = Stream.FRandRange(.33f, 1.1f) * (1.f - .45f * Life);
-            Length = Stream.FRandRange(.009f, .052f);
-            Width = Length * Stream.FRandRange(.08f, .53f);
-            Row = Index % 4 == 0 ? 7 : 6;
-        }
-        else if (bDust)
-        {
-            H = Life * Life * Stream.FRandRange(.19f, .57f);
-            Orbit = Stream.FRandRange(.45f, 1.04f) * (1.f - Life * .58f);
-            Length = Stream.FRandRange(.19f, .46f);
-            Width = Length * (.4f + Life * .34f);
-            Row = Index % 3 == 0 ? 5 : 4;
+            // Low spray traces the wider inflow. The bulk of the soil and
+            // moisture turns upward near the core, leaving the outer lane clear.
+            H = .012f + Life * Life * Stream.FRandRange(.13f, .36f) * (bSpray ? .32f : 1.f);
+            Orbit = Stream.FRandRange(.4f, .96f) * (1.f - Life * .64f);
+            Length = Stream.FRandRange(.18f, .39f) * (bSpray ? .64f : 1.f);
+            Width = Length * (bSpray ? .33f : .38f + Life * .31f);
+            Row = bSpray ? 7 : Index % 3 == 0 ? 5 : Index % 3 == 1 ? 4 : 6;
         }
         else
         {
             // Air accelerates upward and sheds angular speed as the column
             // widens. A tighter low-level core stays visible below the skirt.
-            H = Life * (3.8f + Life * 7.f) - .15f;
-            const float Funnel = .23f + H * (.082f + .019f * H);
+            H = Life * (3.8f + Life * 7.f) - .255f;
+            const float Pulse = 1.f + .066f * FMath::Sin(2.f * Angle - Time * 2.6f - H * 3.f);
+            const float Taper = 1.f - Aerial * .35f * FMath::SmoothStep(2.f, 8.f, H);
+            const float Funnel = (.212f + H * (.084f + .016f * H)) * Pulse * Taper;
             const float Layer = Stream.FRand();
-            Orbit = Funnel * (bStrand ? 1.03f : .86f * Layer);
+            Orbit = Funnel * (bStrand ? .92f : .86f * Layer);
             Length = Funnel * Stream.FRandRange(.74f, 1.33f);
-            Width = Length * (bStrand ? .16f : Stream.FRandRange(.45f, .81f));
-            Row = bStrand ? 3 : Layer < .54f ? 0 : Layer < .86f ? 1 : 2;
+            Width = Length * (bStrand ? .24f : Stream.FRandRange(.51f, .85f));
+            Row = bStrand ? 3 : Layer < .52f ? 0 : Layer < .82f ? 1 : 2;
         }
-        const float Fade = FMath::SmoothStep(0.f, .085f, Life) * FMath::SmoothStep(0.f, .15f, 1.f - Life);
-        const float ParcelScale = bDebris ? Radius : bDust ? Radius * .77f : CoreRadius;
-        float Size = ParcelScale * Fade * (Row == 2 || Row == 5 ? .42f + .75f * Sun : 1.f);
-        if (bStrand || (bDebris && Index % 3)) Size *= 1.f - .90f * MotionReduction;
+        const float Fade = FMath::SmoothStep(0.f, bDust ? .09f : .063f, Life) * FMath::SmoothStep(0.f, .15f, 1.f - Life);
+        const float ParcelScale = bSpray ? FMath::Lerp(CoreRadius, Radius, .48f) * .88f : bDust ? CoreRadius * .86f : CoreRadius;
+        float Size = ParcelScale * Fade;
+        if (Row == 2 || Row == 3 || Row == 5 || Row == 7) Size *= .50f + .72f * Sun;
+        if (bStrand || bSpray) Size *= 1.f - .90f * MotionReduction;
+        // Keep the top of the column in the cloud deck as the circulation
+        // narrows. Only the upper altitude decouples from ground radius.
+        const float Height = bDust ? H : H * FMath::Lerp(1.f, 1363.f / CoreRadius,
+            FMath::SmoothStep(2.5f, 8.f, H));
         const FVector Axis(.046f * H * FMath::Sin(.78f * Time - H),
-            H * (-.12f + .075f * FMath::Cos(.52f * Time - .84f * H)), H);
+            H * (-.12f + .075f * FMath::Cos(.52f * Time - .84f * H)), Height);
         const FVector Center = (Axis + Orbit * Radial) * ParcelScale;
         // Looking down the funnel can put the upper circulation in the way.
         // Trim only the wisps crossing the sightline to the ground contact.
         if (H > .95f)
         {
-            const float Clearance = float(FVector::CrossProduct(Center, View).Size()) - .12f * CoreRadius;
+            const float Clearance = float(FVector::CrossProduct(Center, View).Size()) - (.12f + .10f * Aerial) * CoreRadius;
             const float Limit = FMath::Max(0.f, Clearance) / Length;
             Size = FMath::Lerp(Size, FMath::Min(Size, Limit), FMath::SmoothStep(.95f, 1.45f, H));
         }
         const FVector Flow(-Sin, Cos, bDust ? .13 : .35);
-        const float Roll = bDebris ? Time * Stream.FRandRange(-6.f, 6.f) + Angle :
-            FMath::Atan2(float(Flow | Up), float(Flow | Right));
+        const float AlongView = float(Flow | Up), AcrossView = float(Flow | Right);
+        // When a filament points at the viewer, its apparent heading passes
+        // through a singularity. Foreshorten it before it rotates through it.
+        Size *= FMath::SmoothStep(0.f, .16f, AlongView * AlongView + AcrossView * AcrossView);
+        const float Roll = FMath::Atan2(AlongView, AcrossView);
         float S, C;
         FMath::SinCos(&S, &C, Roll);
         const FVector Along = (Right * C + Up * S) * (Size * Length);
@@ -275,4 +300,66 @@ void AStormVortex::Animate(const FVector& Ground, float Radius, float Seconds, c
     {
         Cloud->UpdateMeshSection(0, Vertices, {}, UVs, {}, {});
     }
+    AnimateChips(Radius, Time, MotionReduction);
+}
+
+// Loose surface litter is visual only. Keep it separate from the individually
+// scored targets and structural debris handled by the district and Chaos.
+void AStormVortex::AnimateChips(float Radius, float Time, float MotionReduction)
+{
+    using namespace StormCloud;
+    constexpr uint32 Finishes[] = {0x422e24, 0x624333, 0x916043, 0xb7935c, 0x595958, 0x343b3c, 0x28241e};
+    const bool bCreate = Cloud->GetNumSections() < 2;
+    TArray<int32> Faces;
+    TArray<FColor> Colors;
+    if (bCreate)
+    {
+        Faces.Reserve(12 * DebrisCount);
+        Colors.Reserve(6 * DebrisCount);
+    }
+    ChipPositions.Reset();
+    ChipNormals.Reset();
+    FRandomStream Stream(5187);
+    for (int32 I = 0; I < DebrisCount; ++I)
+    {
+        // Use one stable mass sample for size, maximum lift and spin. Light
+        // flecks rise above the heavier pieces breaking away near the ground.
+        const double Mass = FMath::Square(Stream.FRand());
+        const double Life = FMath::Frac(Stream.FRand() + Time * Stream.FRandRange(.27f, .46f));
+        const double Fade = FMath::SmoothStep(0., .12, Life) * FMath::SmoothStep(0., .22, 1. - Life);
+        const double Azimuth = Stream.FRand() * UE_DOUBLE_TWO_PI + Time * .64 + Life * (4. + Life * 2.);
+        const FVector Radial(FMath::Cos(Azimuth), FMath::Sin(Azimuth), 0);
+        const FVector Tangent(-Radial.Y, Radial.X, 0);
+        const double Orbit = Stream.FRandRange(.46f, 1.02f) * (1. - Life * .62 + .27 * Mass * Life * Life);
+        const double Height = Life * Stream.FRandRange(1.f, 2.4f) * (1. - .68 * Mass * Life);
+        const FVector Center = Radius * (Orbit * Radial + Height * FVector::UpVector);
+        const double Size = Fade * (I % 4 ? 1. - .94 * MotionReduction : 1.);
+        const double Length = (3.5 + 39. * Mass * Mass) * Size;
+        const double Width = Length * Stream.FRandRange(.13f, .44f);
+        const double Spin = Stream.FRandRange(-9.f, 9.f) * (1. - .56 * Mass) * Time + I;
+        const FQuat Turn((Radial + Tangent * .48 + FVector::UpVector * .36).GetSafeNormal(), Spin);
+        const FVector Along = Turn.RotateVector(Tangent);
+        const FVector Across = Turn.RotateVector(FVector::UpVector);
+        const FVector Normal = Along ^ Across;
+        const double Fold = Stream.FRandRange(-.45f, .45f);
+        const FVector End = Center + Length * Along + Normal * (Length * Fold);
+        const FVector TipNormal = (Normal - Fold * Along).GetSafeNormal();
+        const int32 Start = ChipPositions.Num();
+        ChipPositions.Add(Center - Length * Along - Width * Across);
+        ChipPositions.Add(Center - (Length * Stream.FRandRange(.5f, 1.f)) * Along + Width * Across);
+        ChipPositions.Add(Center - Width * Across);
+        ChipPositions.Add(Center + Width * Across);
+        ChipPositions.Add(End - Width * Across);
+        ChipPositions.Add(End + (Width * Stream.FRandRange(-.65f, 1.f)) * Across);
+        for (int32 J = 0; J < 6; ++J) ChipNormals.Add(J < 4 ? Normal : TipNormal);
+        if (!bCreate) continue;
+
+        Faces.Append({Start, Start + 1, Start + 2, Start + 2, Start + 1, Start + 3,
+                      Start + 2, Start + 3, Start + 4, Start + 4, Start + 3, Start + 5});
+        const uint32 RGB = Finishes[I % UE_ARRAY_COUNT(Finishes)];
+        const FLinearColor Tint = FLinearColor::FromSRGBColor(FColor(uint8(RGB >> 16), uint8(RGB >> 8), uint8(RGB)));
+        for (int32 J = 0; J < 6; ++J) Colors.Add((Tint * (J < 4 ? 1.f : 1.45f)).ToFColor(false));
+    }
+    if (bCreate) Cloud->CreateMeshSection(1, ChipPositions, Faces, ChipNormals, {}, Colors, {}, false);
+    else Cloud->UpdateMeshSection(1, ChipPositions, ChipNormals, {}, {}, {});
 }

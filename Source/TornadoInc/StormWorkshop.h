@@ -20,6 +20,7 @@ public:
                         const FVector& Eye, const FVector& Ground);
     int32 ReleasedPanels() const { return Released; }
     float FoldAngle() const { return FirstFold; }
+    bool HasWideCutaway() const;
     UStormDebris* GetDebris() const { return Debris; }
     void SetPhysical(bool bEnabled);
     void ResetWorkshop();
@@ -70,6 +71,7 @@ private:
     bool bStrapped = false;
     bool bUpdateMembers = true;
     bool bUpdateView = true;
+    bool bCutaway = false;
     float LastPeel = -1.f;
     float LastFall = -1.f;
     float FirstFold = 0.f;

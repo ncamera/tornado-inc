@@ -15,6 +15,9 @@ namespace Workshop
     constexpr uint32 Oxide = 0x9b4232, Barn = 0x80342b, Chalk = 0xe1ceaa, Cedar = 0xbe8952;
     constexpr uint32 Oak = 0x8d5c38, Iron = 0x333839, Glass = 0x344349, Tin = 0xb4b5b1;
     constexpr uint32 Strap = 0xf1a641;
+    // Keep a corridor around the sightline to the funnel. The smaller radius
+    // for loose fragments preserves their apparent size while crossing the view.
+    constexpr double CutRadius = 355., EdgeBuffer = 48.;
 
     // Sample the relative exposure of each eave at the start of the tear.
     // The live wind field takes over from this initial impulse at release.
@@ -22,6 +25,7 @@ namespace Workshop
     {
         double Pressure;
         double Yield;
+        double Seam;
         FVector Flow;
 
         FPeelLoad(int32 Id, const FVector& Origin)
@@ -31,6 +35,7 @@ namespace Workshop
             Pressure = FMath::Max(0., 1. - Offset.SizeSquared2D() / FMath::Square(3200.));
             // Uneven seam stiffness leaves some sheets creased and others nearly flat.
             Yield = .5 + .5 * FMath::Sin(2.39 * Id + 1.23);
+            Seam = .5 + .5 * FMath::Sin(5.2 * Id + 2.4);
             const FVector In = Offset.GetSafeNormal2D();
             Flow = (In * .4 + FVector(In.Y, -In.X, 0.)) * Pressure;
         }
@@ -210,6 +215,7 @@ void AStormWorkshop::SetPhysical(bool bEnabled)
 void AStormWorkshop::ResetWorkshop()
 {
     Debris->ResetBodies();
+    bCutaway = false;
     for (FSheet& Panel : Sheets)
     {
         if (Panel.bReleased) Panel.Skin->SetRelativeTransform(FTransform::Identity);
@@ -230,11 +236,9 @@ void AStormWorkshop::ReleaseSheet(int32 Id, const TArray<FVector>& Vertices)
     using namespace Workshop;
     FSheet& Panel = Sheets[Id];
     Panel.bReleased = true;
-    // Sample more densely around the bend than along the straight edges.
     // Average a crest and its adjacent troughs to recover the neutral surface.
-    constexpr int32 Stations[] = {0, 5, 8, 11, 14, 17, 24};
-    constexpr int32 Segments = UE_ARRAY_COUNT(Stations) - 1;
-    static_assert(Stations[Segments] == Along && Across == 24);
+    constexpr int32 Segments = 6;
+    static_assert(Along >= Segments && Across == 24);
     auto Seam = [&](int32 Row)
     {
         const int32 At = Row * (Across + 1) + Across / 2;
@@ -242,6 +246,29 @@ void AStormWorkshop::ReleaseSheet(int32 Id, const TArray<FVector>& Vertices)
     };
     Panel.Pivot = FVector::ZeroVector;
     for (int32 V = 0; V < Along; ++V) Panel.Pivot += (Seam(V) + Seam(V + 1)) * (.5 / Along);
+    // Each strip can fold at a different seam. Spend the six collision boxes
+    // where the released surface departs furthest from its straight chords.
+    TArray<int32, TInlineAllocator<Segments + 1>> Stations{0, Along};
+    while (Stations.Num() <= Segments)
+    {
+        double Worst = -1.;
+        int32 Split = 0, Slot = 0;
+        for (int32 I = 1; I < Stations.Num(); ++I)
+        {
+            const FVector A = Seam(Stations[I - 1]), B = Seam(Stations[I]);
+            for (int32 V = Stations[I - 1] + 1; V < Stations[I]; ++V)
+            {
+                const double Error = FMath::PointDistToSegmentSquared(Seam(V), A, B);
+                if (Error > Worst)
+                {
+                    Worst = Error;
+                    Slot = I;
+                    Split = V;
+                }
+            }
+        }
+        Stations.Insert(Split, Slot);
+    }
     TArray<FStormShapeBox> Boxes;
     Boxes.Reserve(Segments);
     for (int32 I = 0; I < Segments; ++I)
@@ -265,8 +292,9 @@ void AStormWorkshop::ReleaseSheet(int32 Id, const TArray<FVector>& Vertices)
     const double Burst = FMath::Sin(Id * 1.43);
     const FVector Velocity = Load.Flow * 315. + FVector(115. * FMath::Sin(Id * 4.1),
         Side * (750. + 213. * Burst + 105. * Load.Pressure), 375. + 246. * Lift + 104. * Burst);
-    const FVector Spin(Side * (1.34 - 3.85 * Load.Yield), .65 * Load.Flow.X + .46 * FMath::Sin(Id * .83),
-                       .88 * FMath::Cos(Id * 1.5) - Side * .58 * Load.Flow.X);
+    const FVector Spin(Side * (.92 - 3.2 * Load.Yield),
+                       Load.Flow.X + (1.6 + Lift) * FMath::Sin(Id * 2.78 + .76),
+                       1.24 * FMath::Cos(Id * 1.5) - Side * .73 * Load.Flow.X);
     const FTransform& Town = GetActorTransform();
     Debris->Release(Id, FTransform(Panel.Pivot) * Town, Boxes, Town.TransformVectorNoScale(Velocity),
                     Town.TransformVectorNoScale(Spin));
@@ -324,14 +352,18 @@ void AStormWorkshop::BendRoof(float Seconds)
         }
         const int32 Lane = I % Columns;
         const double Side = I < Columns ? -1. : 1.;
-        const double Start = Lane * .021 + (Side > 0 ? .15 : 0.);
+        const FPeelLoad Load(I, PeelOrigin);
+        const double Start = bPhysical ? Lane * .017 + (Side > 0 ? .12 : 0.) + .075 * (1. - Load.Yield)
+                                       : Lane * .021 + (Side > 0 ? .15 : 0.);
         const double Hinge = FMath::SmoothStep(0., .75, Seconds - Start);
         const double Air = FMath::Max(0., Seconds - Start - .75);
         if (Air > 0.) ++Released;
-        const FPeelLoad Load(I, PeelOrigin);
-        const double Degrees = Hinge * (bPhysical ? 27. + 81. * Load.Yield + 16. * Load.Pressure :
+        // Strong seams lift as a flat lever. Weak seams yield into a crease
+        // whose position depends on the fastening row that tears first.
+        const double Degrees = Hinge * (bPhysical ? 4. + FMath::Square(Load.Yield) * (108. + 18. * Load.Pressure) :
                                          125. + 12. * FMath::Sin(I * 2.1));
-        const double Roll = bPhysical ? Hinge * (4. + (1. - Load.Yield) * (12. + 19. * Load.Pressure)) : 0.;
+        const double Roll = bPhysical ? Hinge * (5. + (1. - Load.Yield) *
+                                                 (12. + 33. * Load.Seam + 12. * Load.Pressure)) : 0.;
         if (I == 0 && Air == 0.) FirstFold = float(Degrees);
         const double Launch = 360. + (I * 7 % 9) * 25.;
         const double Height = Ridge - 14. - 3. * (I % 6);
@@ -357,12 +389,14 @@ void AStormWorkshop::BendRoof(float Seconds)
             const double X = double(U) / Across;
             // Tension evens out the diagonal as the last fastener lets go,
             // so a single rigid cross-section follows the full panel width.
-            const double Bias = bPhysical ? FMath::Lerp(X, .5, Hinge) : X;
+            const double BendStart = bPhysical ? FMath::Lerp(.78 + X * .12, .025 + .34 * Load.Seam, Hinge)
+                                               : .78 - Hinge * .74 + X * .12;
+            const double BendEnd = bPhysical ? FMath::Lerp(1.04, .46 + .43 * Load.Seam, Hinge) : 1.04 - Hinge * .36;
             FVector Seam((X - .5) * Width, 0, 0);
             for (int32 V = 0; V <= Along; ++V)
             {
                 const double Distance = (V - .5) / Along;
-                const double Curl = FMath::SmoothStep(.78 - Hinge * .74 + Bias * .12, 1.04 - Hinge * .36, Distance);
+                const double Curl = FMath::SmoothStep(BendStart, BendEnd, Distance);
                 const double Angle = FMath::Lerp(-Slope + FMath::DegreesToRadians(Roll + Degrees * Curl),
                                                   .035 * FMath::Sin(Distance * 11. + I), Relax);
                 double Sin, Cos;
@@ -466,9 +500,43 @@ void AStormWorkshop::UpdateWorkshop(int32 Stage, float PeelTime, float FallTime,
     bStrapped = bStraps;
 }
 
+bool AStormWorkshop::HasWideCutaway() const
+{
+    // Inspect the actual intact presentation after the post-physics tick.
+    // Leave room for both the base and some of the spray on either side.
+    if (!bCutaway || LastPeel != 0.f || LastFall != 0.f) return false;
+    constexpr double Margin = 280.;
+    int32 Hidden = 0;
+    for (const FSheet& Panel : Sheets)
+    {
+        if (!Panel.Skin->IsVisible()) ++Hidden;
+        else if (FMath::LineBoxIntersection(Panel.Bounds.ExpandBy(Margin), ViewFrom, ViewTo, ViewTo - ViewFrom))
+            return false;
+    }
+    for (const FMember& Part : Members)
+    {
+        if (Part.Section == ESection::Slab || Part.bHidden) continue;
+        const FVector A = Part.Pose.InverseTransformPositionNoScale(ViewFrom);
+        const FVector B = Part.Pose.InverseTransformPositionNoScale(ViewTo);
+        const FVector Half = Part.Pose.GetScale3D() * 50. + FVector(Margin);
+        if (FMath::LineBoxIntersection(FBox(-Half, Half), A, B, B - A)) return false;
+    }
+    return Hidden >= 4 && Hidden < Sheets.Num();
+}
+
 void AStormWorkshop::Tick(float DeltaSeconds)
 {
     Super::Tick(DeltaSeconds);
+    // Only widen the cutaway when the standing building crosses the line
+    // of sight. Keep the workshop in frame on the usual street approach.
+    const FBox Building(FVector(-940, -955, 0), FVector(940, 955, 810));
+    if (bUpdateView || bUpdateMembers)
+    {
+        const bool bCover = LastFall == 0.f && FMath::LineBoxIntersection(
+            Building.ExpandBy(bCutaway ? Workshop::EdgeBuffer : 0.), ViewFrom, ViewTo, ViewTo - ViewFrom);
+        bUpdateView |= bCover != bCutaway;
+        bCutaway = bCover;
+    }
     // Keep the vertex and instance data in their original workshop coordinates.
     // After the solver runs, apply only the change from each release pose.
     const FTransform& Town = GetActorTransform();
@@ -490,7 +558,10 @@ void AStormWorkshop::Tick(float DeltaSeconds)
         if (!bMoved && !bUpdateView) continue;
         const FVector A = Motion.InverseTransformPositionNoScale(ViewFrom);
         const FVector B = Motion.InverseTransformPositionNoScale(ViewTo);
-        const FBox Bounds = Panel.Bounds.ExpandBy(Panel.Skin->IsVisible() ? 16. : 30.);
+        const bool bWide = bCutaway && !Panel.bReleased;
+        const double Padding = bWide ? Workshop::CutRadius : 16.;
+        const double Extra = bWide ? Workshop::EdgeBuffer : 14.;
+        const FBox Bounds = Panel.Bounds.ExpandBy(Padding + (Panel.Skin->IsVisible() ? 0. : Extra));
         const bool bHide = FMath::LineBoxIntersection(Bounds, A, B, B - A);
         if (bHide == Panel.Skin->IsVisible()) Panel.Skin->SetVisibility(!bHide);
     }
@@ -518,7 +589,9 @@ void AStormWorkshop::Tick(float DeltaSeconds)
         {
             const FVector A = Part.Pose.InverseTransformPositionNoScale(ViewFrom);
             const FVector B = Part.Pose.InverseTransformPositionNoScale(ViewTo);
-            const FVector Half = Part.Pose.GetScale3D() * 50. + FVector(Part.bHidden ? 34. : 19.);
+            const double Padding = bCutaway ? Workshop::CutRadius : 19.;
+            const double Extra = bCutaway ? Workshop::EdgeBuffer : 15.;
+            const FVector Half = Part.Pose.GetScale3D() * 50. + FVector(Padding + (Part.bHidden ? Extra : 0.));
             bHide = FMath::LineBoxIntersection(FBox(-Half, Half), A, B, B - A);
         }
         if (!bMoved && Part.bHidden == bHide) continue;
