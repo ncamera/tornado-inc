@@ -2,7 +2,7 @@
 
 Steer a tornado through a world that rebuilds against your last attack. Pull back from a collapsing roof to pick your next route while the clock keeps running.
 
-**P03.8 · The last turnoff.** Strike opposite sides of Main Street and follow the evacuation bus. The people under the funnel can run for cover while a driver waits out the gust. The image below is concept art.
+**P03.9 · After the rain.** Steer from Main Street into the fields. Watch the funnel catch the light as its base sweeps water off the road and lifts soil from the verge. The image below is concept art.
 
 ![The Crossing, close pursuit](concepts/the-crossing.png)
 
@@ -25,6 +25,7 @@ Steer with WASD or the arrows. Turn the camera by dragging with the right mouse 
 
 Try these routes before the three minutes run out.
 
+- **Follow the light.** Keep the storm focused on the double yellow line. Drag the right mouse button to look along the wet pavement and back toward the storm bank. Go past the shops and turn into the field before the grain elevator. Watch the spray change into dust. Widen the circulation and pull the camera back to line up a return pass.
 - **Open a storefront.** Approach the second shop on the left. Focus the wind on the near half of the awning and move back into the street as soon as the roof breaks. Look for the first section to fold away and expose the beams. The walls stay up until you return and finish the frame. On retry, approach the far half of the same awning and compare where the opening starts.
 - **Choose your corner.** In focused mode, approach the red workshop on the right. Hold Shift to line up with its nearest corner. Ease onto the curb and watch the west gauge rise. Pull away when the clips start rattling, then try the far end. A falling gauge means the attachments are recovering. Once the first row fails, the tear keeps spreading. Hold the wind on the frame for the collapse reward. Reinforced straps require a longer attack.
 - **Workshop.** Follow the double yellow line toward the second shop on the right. Stop alongside its red siding, switch to wide wind with F and watch the steel curl away from the roof. Steer toward the curb while the sheets are airborne, then zoom out to watch the exposed frame collapse. Try a second run from a different angle. The 24 sheets and seven trusses can collide with each other, the road and standing storefronts. Impacts produce sounds and captions without extra points.
@@ -55,7 +56,7 @@ $stage = Join-Path $env:TEMP ("WindTest-" + [guid]::NewGuid())
 ./Tools/Test-StormPhysics.ps1 -Package "$stage/Windows"
 ```
 
-For a local silent gameplay recording, set `FFMPEG` to the path of a Windows FFmpeg executable with libx264. Use the v4 launcher from this revision. The recorder needs space for 360 full-size PNGs in a fresh profile. It prints the path to `Saved/Crossing.mp4` after checking the decoded frames.
+For a local silent gameplay recording, set `FFMPEG` to the path of a Windows FFmpeg executable with libx264. Use the v5 launcher from this revision. The recorder needs space for 360 full-size PNGs in a fresh profile. It prints the path to `Saved/Crossing.mp4` after checking the decoded frames.
 
 ```powershell
 ./Tools/Record-StormFootage.ps1 -Package "$stage/Windows" -FFmpeg $env:FFMPEG
@@ -69,17 +70,17 @@ Tests sample TCP and UDP endpoints during packaged play and reject a candidate i
 
 The test relaunches the same QA profile to check settings. Supported test sizes are 1280x720, 1920x1080, 2560x1080 and 3840x2160. The optional audio test exercises real-time procedural playback at low output gain and writes the pre-output mix to `Saved/StormMix.pcm` inside the disposable profile. The file contains the game's own stereo effects at 24 kHz, signed 16-bit little-endian. It does not record the microphone or other applications.
 
-The physics test uses separate profiles for a functional run and a benchmark. It launches the same sample at a shop before and after collapse, pauses mid-flight, checks solver state and captures four views. The benchmark measures three pairs of 1080p runs. The control uses the workshop's previous analytical trajectories inside the same game. Inspect `Saved/Physics.txt`, `Physics.csv` and `PhysicsSummary.json` in the comparison profile. Pass `-FunctionalOnly` to skip the timed pairs. Use the scripts from the corresponding game revision for older packages.
+The physics test uses separate profiles for a functional run and a benchmark. It launches the same sample at a shop before and after collapse, pauses mid-flight, checks solver state and captures four views. The benchmark measures three pairs of 1080p runs. The control uses the workshop's previous analytical trajectories inside the same game. Inspect `Saved/Physics.txt`, `Physics.csv` and `PhysicsSummary.json` in the comparison profile. The comparison profile also records game and render thread samples and delayed GPU readings by arrival in `Saved/PhysicsTiming.csv`. Compare the separate distributions and their coverage. They can overlap and refer to different source frames. Use `-BenchmarkResolution 3840x2160` to repeat the timing trials at 4K. The four functional captures remain at 1080p. Pass `-FunctionalOnly` to skip the timed pairs. Use the scripts from the corresponding game revision for older packages.
 
 Collision approximations follow the major beams and the center seam of each strip. They can leave small gaps or clip edges. The bus, pedestrians and fallen sidings are not physical obstacles yet. The eleven ordinary shops have staged roof and wall motion. Their standing envelopes block workshop debris. Individual storefront sections follow authored paths and may intersect as they settle. Small props still use simplified motion.
 
-The four native material assets under `Content/Storm` are included in the repository. To regenerate them after changing the recipes in `StormMaterialsCommandlet.cpp`, build the editor module and run the commandlet from the repository root. This replaces those four graphs, including any manual edits. Generated package identifiers can vary.
+The six native material assets under `Content/Storm` are included in the repository. To regenerate them after changing the recipes in `StormMaterialsCommandlet.cpp`, build the editor module and run the commandlet from the repository root. This replaces all six graphs, including any manual edits. Add `-VortexOnly`, `-SoilOnly` or `-PavementOnly` to the commandlet invocation to regenerate just that graph. Generated package identifiers can vary.
 
 ```powershell
 $project = (Resolve-Path TornadoInc.uproject).Path
 & "$env:UE_ROOT/Engine/Build/BatchFiles/Build.bat" TornadoIncEditor Win64 Development "-Project=$project" -WaitMutex -NoHotReloadFromIDE -MaxParallelActions=6 -NoUBA
 if ($LASTEXITCODE) { throw 'Editor module build failed' }
-& "$env:UE_ROOT/Engine/Binaries/Win64/UnrealEditor-Cmd.exe" $project -run=StormMaterials -unattended -nosplash -nop4 -stdout -NullRHI -NoSound -notraceserver
+& "$env:UE_ROOT/Engine/Binaries/Win64/UnrealEditor-Cmd.exe" $project -run=StormMaterials -unattended -nosplash -nop4 -stdout -NullRHI -NoSound -notraceserver -NoTrace -NoMessaging
 if ($LASTEXITCODE) { throw 'Material generation failed' }
 ```
 

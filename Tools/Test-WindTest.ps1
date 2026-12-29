@@ -81,6 +81,8 @@ $expected += 'clip retry'
 $expected += 'eleven sectional storefronts','bounded storefront rubble','storefront cadence','storefront first lift',
              'storefront tear source','storefront pause','exposed shop joists','full size wall fold',
              'storefront zoom and credit','storefront retry and straps'
+$expected += 'cooked storm lighting','pavement spray','mixed shoulder','storm light pause','storm light resume',
+             'dry field','wide contact','steer through spray'
 $actual = [regex]::Matches($log, 'StormCheck PASS ([^\r\n]+)') | ForEach-Object { $_.Groups[1].Value }
 if (($actual -join '|') -cne ($expected -join '|')) { throw "Unexpected checks $actual" }
 $frames = 'Ready','Pursuit','MainStreet','Oblique','Aerial','Paused','Results','Impact','GoalMet','Obstruction','Pole',
@@ -91,6 +93,7 @@ $frames += 'WestClips','WestHinge','WestPeel','EastClips','EastHinge','EastPeel'
 foreach ($shop in 'ShopLow','ShopTall') {
     foreach ($view in 'Intact','Lift','Open','Fold','Rubble') { $frames += "$shop$view" }
 }
+$frames += 'StreetLight','OrbitLeft','OrbitRight','Shoulder','FieldDust','WideSkirt','StormPlan'
 $launch[0] = '-CheckResume'
 Invoke-OfflineCheck
 $result = Get-Content -Raw -LiteralPath (Join-Path $profilePath 'Saved/WindTest.txt')

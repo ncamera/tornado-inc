@@ -115,6 +115,8 @@ private:
     UPROPERTY()
     TObjectPtr<UMaterialInterface> AsphaltMaterial;
     UPROPERTY()
+    TObjectPtr<UMaterialInterface> SoilMaterial;
+    UPROPERTY()
     TObjectPtr<UMaterialInterface> SteelMaterial;
     UPROPERTY()
     TObjectPtr<UMaterialInterface> TimberMaterial;

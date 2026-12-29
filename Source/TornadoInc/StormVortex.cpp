@@ -1,8 +1,12 @@
 #include "StormVortex.h"
 
 #include "Engine/Texture2D.h"
+#include "Engine/World.h"
+#include "MaterialShared.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "Misc/Crc.h"
 #include "ProceduralMeshComponent.h"
+#include "SceneInterface.h"
 #include "UObject/ConstructorHelpers.h"
 
 namespace StormCloud
@@ -10,10 +14,21 @@ namespace StormCloud
     constexpr int32 Columns = 4;
     constexpr int32 Rows = 8;
     constexpr int32 TileSize = 128;
-    constexpr int32 VaporCount = 448;
+    constexpr int32 VaporCount = 560;
     constexpr int32 DustCount = 112;
     constexpr int32 DebrisCount = 176;
-    constexpr int32 Count = VaporCount + DustCount;
+    constexpr int32 EdgeSamples = 44;
+    constexpr int32 Count = VaporCount + DustCount + 2 * EdgeSamples;
+
+    // Signed distance across the two sets of roads in AStormStreet::BuildRoads.
+    // Soften over a patch of churned ground instead of popping at the curb.
+    float Pavement(const FVector& Position)
+    {
+        const double X = FMath::Abs(Position.X), Y = FMath::Abs(Position.Y);
+        const double Cross = FMath::Min(X, FMath::Abs(X - 7350.)) - 795.;
+        const double Main = FMath::Min(Y, FMath::Abs(Y - 4210.)) - 805.;
+        return float(1. - FMath::SmoothStep(-110., 110., FMath::Min(Cross, Main)));
+    }
 
     // Different densities share a single translucent draw. The soft edges leave
     // enough padding for bilinear filtering, even on thin strands of vapor.
@@ -21,10 +36,7 @@ namespace StormCloud
     {
         constexpr int32 Width = TileSize * Columns;
         constexpr int32 Height = TileSize * Rows;
-        const FColor Palette[Rows] = {
-            {38, 39, 39, 229}, {76, 77, 76, 168}, {144, 135, 119, 93}, {122, 117, 109, 46},
-            {95, 76, 62, 116}, {168, 139, 108, 72}, {56, 50, 45, 147}, {126, 106, 89, 42}
-        };
+        constexpr uint8 Density[Rows] = {235, 176, 139, 91, 116, 87, 147, 90};
         TArray<FColor> Pixels;
         Pixels.SetNumUninitialized(Width * Height);
         for (int32 Y = 0; Y < Height; ++Y)
@@ -32,7 +44,6 @@ namespace StormCloud
             for (int32 X = 0; X < Width; ++X)
             {
                 const int32 Row = Y / TileSize;
-                const FColor Base = Palette[Row];
                 const float U = 2.f * ((X % TileSize + .5f) / TileSize) - 1.f;
                 const float V = 2.f * ((Y % TileSize + .5f) / TileSize) - 1.f;
                 // A sheared density field stretches wisps along the flow and
@@ -52,8 +63,8 @@ namespace StormCloud
                 const float Coverage = FMath::SmoothStep(.02f, .58f, Edge) *
                     FMath::Clamp(Body + Noise * .81f, 0.f, 1.f);
                 const float Light = FMath::Clamp(.95f + .42f * Noise - .13f * V, .45f, 1.2f);
-                Pixels[Y * Width + X] = FColor(uint8(Base.R * Light), uint8(Base.G * Light),
-                    uint8(Base.B * Light), uint8(Base.A * Coverage));
+                const uint8 Grain = uint8(211.f * Light);
+                Pixels[Y * Width + X] = FColor(Grain, Grain, Grain, uint8(Density[Row] * Coverage));
             }
         }
 
@@ -77,6 +88,10 @@ namespace StormCloud
             const double Azimuth = UE_DOUBLE_TWO_PI * (X + .5) / W;
             const FVector Direction(FMath::Cos(Azimuth), FMath::Sin(Azimuth), 0);
             const float Sun = FMath::Pow(float(FMath::Max(0., Direction.X * .875 + Direction.Y * .484)), 20.f);
+            // Warm underside of the break mirrored by M_Asphalt. The physical
+            // sun stays at +29 degrees while this cloud edge opens at -9.
+            const float Facing = float(FMath::Max(0., Direction.X * .98768834 - Direction.Y * .15643447));
+            const float Gap = .72f * FMath::Pow(Facing, 23.f) + .28f * FMath::Pow(Facing, 182.f);
             for (int32 Y = 0; Y < H; ++Y)
             {
                 const float Elevation = 0.7f * (1.f - (Y + .5f) / H);
@@ -87,9 +102,9 @@ namespace StormCloud
                     Turbulence += Weight * FMath::PerlinNoise3D(Pos);
                     Pos = FVector(Pos.Y, Pos.Z, Pos.X) * 2.06 + FVector(8.13, 1.27, 72.);
                 }
-                const float Base = Elevation - (.080f + .159f * Sun) + .075f * Turbulence;
+                const float Base = Elevation - (.080f + .159f * Sun + .123f * Gap) + .075f * Turbulence;
                 const float Mask = FMath::SmoothStep(-.022f, .027f, Base) * FMath::SmoothStep(.018f, .061f, Elevation);
-                const float Rim = (1.f - FMath::SmoothStep(-.008f, .075f, Base)) * (.18f + .82f * Sun);
+                const float Rim = (1.f - FMath::SmoothStep(-.008f, .075f, Base)) * (.18f + .82f * FMath::Max(Sun, Gap));
                 const float Value = FMath::Clamp(40.f - 52.f * Turbulence + Rim * 132.f, 13.f, 200.f);
                 Pixels[Y * W + X] = FColor(uint8(Value * (.83f + .41f * Rim)), uint8(Value * .95f),
                     uint8(Value * (1.02f - Rim * .45f)), uint8(Mask * 255.f));
@@ -115,18 +130,19 @@ AStormVortex::AStormVortex()
     Cloud->SetCastShadow(false);
     static ConstructorHelpers::FObjectFinder<UMaterialInterface> PassThrough(
         TEXT("/Engine/EngineMaterials/Widget3DPassThrough_Translucent"));
-    CloudMaterial = PassThrough.Object;
+    BankMaterial = PassThrough.Object;
 }
 
 void AStormVortex::BeginPlay()
 {
     Super::BeginPlay();
-    UMaterialInstanceDynamic* Material = UMaterialInstanceDynamic::Create(CloudMaterial, this);
-    Material->SetTextureParameterValue(TEXT("SlateUI"), StormCloud::CreateAtlas());
-    Material->SetVectorParameterValue(TEXT("BackColor"), FLinearColor::Transparent);
-    Material->SetVectorParameterValue(TEXT("TintColorAndOpacity"), FLinearColor::White);
-    Material->SetScalarParameterValue(TEXT("OpacityFromTexture"), 1.f);
-    Cloud->SetMaterial(0, Material);
+    if (auto* Base = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Storm/M_Vortex.M_Vortex")))
+    {
+        auto* Material = UMaterialInstanceDynamic::Create(Base, this);
+        Atlas = StormCloud::CreateAtlas();
+        Material->SetTextureParameterValue(TEXT("StormAtlas"), Atlas);
+        Cloud->SetMaterial(0, Material);
+    }
     Cloud->SetMaterial(1, LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Storm/M_Leaves.M_Leaves")));
 
     Bank = NewObject<UProceduralMeshComponent>(this);
@@ -138,7 +154,7 @@ void AStormVortex::BeginPlay()
     Bank->SetCastShadow(false);
     Bank->SetTranslucentSortPriority(-1);
     Bank->RegisterComponent();
-    auto* Sky = UMaterialInstanceDynamic::Create(CloudMaterial, this);
+    auto* Sky = UMaterialInstanceDynamic::Create(BankMaterial, this);
     Sky->SetTextureParameterValue(TEXT("SlateUI"), StormCloud::CloudBank());
     Sky->SetVectorParameterValue(TEXT("BackColor"), FLinearColor::Transparent);
     Sky->SetVectorParameterValue(TEXT("TintColorAndOpacity"), FLinearColor::White);
@@ -175,8 +191,32 @@ void AStormVortex::BeginPlay()
     Parcels.Reserve(StormCloud::Count);
     Vertices.Reserve(4 * StormCloud::Count);
     UVs.Reserve(4 * StormCloud::Count);
+    Lighting.Reserve(4 * StormCloud::Count);
     ChipPositions.Reserve(6 * StormCloud::DebrisCount);
     ChipNormals.Reserve(6 * StormCloud::DebrisCount);
+}
+
+bool AStormVortex::HasStormMaterial() const
+{
+    auto* Material = Cast<UMaterialInstanceDynamic>(Cloud->GetMaterial(0));
+    if (!Material || !GetWorld() || !GetWorld()->Scene || !Atlas || !Atlas->GetResource() ||
+        Material->K2_GetTextureParameterValue(TEXT("StormAtlas")) != Atlas.Get())
+        return false;
+    const auto* Resource = Material->GetMaterialResource(GetWorld()->Scene->GetShaderPlatform());
+    return Resource && Resource->HasValidGameThreadShaderMap() &&
+        Resource->GetBlendMode() == BLEND_Translucent && Resource->GetShadingModels().HasShadingModel(MSM_Unlit);
+}
+
+uint32 AStormVortex::PresentationHash() const
+{
+    // Only requested by the packaged pause check. Include both mesh sections
+    // and atlas selection so a stopped root cannot mask moving surface detail.
+    uint32 Hash = GetTypeHash(GetActorLocation());
+    Hash = FCrc::MemCrc32(Vertices.GetData(), Vertices.Num() * sizeof(FVector), Hash);
+    Hash = FCrc::MemCrc32(UVs.GetData(), UVs.Num() * sizeof(FVector2D), Hash);
+    Hash = FCrc::MemCrc32(Lighting.GetData(), Lighting.Num() * sizeof(FColor), Hash);
+    Hash = FCrc::MemCrc32(ChipPositions.GetData(), ChipPositions.Num() * sizeof(FVector), Hash);
+    return FCrc::MemCrc32(ChipNormals.GetData(), ChipNormals.Num() * sizeof(FVector), Hash);
 }
 
 void AStormVortex::Animate(const FVector& Ground, float Radius, float Seconds, const FVector& Eye, float MotionReduction)
@@ -193,23 +233,46 @@ void AStormVortex::Animate(const FVector& Ground, float Radius, float Seconds, c
     const float Time = Seconds;
     const float CoreRadius = 850.f + (Radius - 850.f) * .38f;
     const float Aerial = FMath::SmoothStep(.48f, .87f, float(View.Z));
+    // Direction toward the evening sun. A backlit column scatters strongly
+    // along the grazing edge. The face stays in shadow behind the dense core.
+    const FVector Sun(.852, .472, .225);
+    const float Backlight = FMath::SmoothStep(-.12f, .86f, -float(Sun | View));
+    const float SunAcross = float(Sun | Right);
+    const float RightAngle = FMath::Atan2(float(Right.Y), float(Right.X));
+    const FLinearColor Evening(1.f, .628f, .339f);
     FRandomStream Stream(1409);
     Parcels.Reset();
+    PavedContact = 0.f;
 
     for (int32 Index = 0; Index < Count; ++Index)
     {
-        const bool bDust = Index >= VaporCount;
+        // The random volume undersamples grazing rays, especially low on
+        // the narrow stem. Sample both visible tangents along the same axis
+        // so the backlit edge survives when a bright wisp rotates away.
+        const int32 Edge = Index - VaporCount - DustCount;
+        const bool bTangent = Edge >= 0;
+        const bool bDust = Index >= VaporCount && !bTangent;
         const bool bSpray = bDust && Index % 4 == 0;
-        const bool bStrand = !bDust && Index % 5 == 0;
+        const bool bStrand = !bDust && !bTangent && Index % 5 == 0;
         const float Speed = bDust ? .55f : .077f;
-        const float Life = FMath::Frac(Stream.FRand() + Time * Speed * Stream.FRandRange(.89f, 1.13f));
-        const float Angle = Stream.FRand() * UE_TWO_PI + Time * .64f +
-            (bDust ? 3.f * Life + 3.f * Life * Life : 5.2f * FMath::Loge(1.f + 9.f * Life));
+        const float Life = bTangent
+            ? FMath::Frac((Edge / 2 + Stream.FRandRange(.15f, .85f)) / EdgeSamples + Time * .115f)
+            : FMath::Frac(Stream.FRand() + Time * Speed * Stream.FRandRange(.89f, 1.13f));
+        const float Angle = bTangent
+            ? RightAngle + ((Edge & 1) ? UE_PI : 0.f)
+                + ((Edge & 1) ? -1.f : 1.f) * Stream.FRandRange(.32f, .72f)
+            : Stream.FRand() * UE_TWO_PI + Time * .64f +
+                (bDust ? 3.f * Life + 3.f * Life * Life : 5.2f * FMath::Loge(1.f + 9.f * Life));
         float Sin, Cos;
         FMath::SinCos(&Sin, &Cos, Angle);
         const FVector Radial(Cos, Sin, 0);
-        const float Sun = FMath::Max(0.f, Cos * .875f + Sin * .484f);
+        const float Facing = float(Radial | Sun);
+        const float Direct = FMath::SmoothStep(-.11f, .93f, Facing);
+        const float Grazing = FMath::SmoothStep(.34f, .87f, FMath::Abs(float(Radial | Right)));
+        const float Sunward = FMath::SmoothStep(-.03f, .63f, SunAcross * float(Radial | Right));
+        const float Rim = Backlight * Grazing * (.08f + .92f * Sunward);
         float H, Orbit, Length, Width;
+        FLinearColor Light;
         int32 Row;
         if (bDust)
         {
@@ -225,20 +288,38 @@ void AStormVortex::Animate(const FVector& Ground, float Radius, float Seconds, c
         {
             // Air accelerates upward and sheds angular speed as the column
             // widens. A tighter low-level core stays visible below the skirt.
-            H = Life * (3.8f + Life * 7.f) - .255f;
+            H = bTangent ? Life * (2.4f + Life * 2.6f) - .16f : Life * (3.8f + Life * 7.f) - .255f;
             const float Pulse = 1.f + .066f * FMath::Sin(2.f * Angle - Time * 2.6f - H * 3.f);
             const float Taper = 1.f - Aerial * .35f * FMath::SmoothStep(2.f, 8.f, H);
-            const float Funnel = (.212f + H * (.084f + .016f * H)) * Pulse * Taper;
-            const float Layer = Stream.FRand();
-            Orbit = Funnel * (bStrand ? .92f : .86f * Layer);
+            const float Foot = .049f * (1.f - FMath::SmoothStep(.025f, .38f, H));
+            const float Funnel = (.212f + Foot + H * (.084f + .016f * H)) * Pulse * Taper;
+            const float DepthSample = Stream.FRand();
+            const float Layer = bTangent ? 1.04f + .12f * DepthSample : bStrand ? .93f : .90f * DepthSample;
+            Orbit = Funnel * Layer;
             Length = Funnel * Stream.FRandRange(.74f, 1.33f);
             Width = Length * (bStrand ? .24f : Stream.FRandRange(.51f, .85f));
-            Row = bStrand ? 3 : Layer < .52f ? 0 : Layer < .82f ? 1 : 2;
+            Row = bStrand ? 3 : DepthSample < .52f ? 0 : DepthSample < .82f ? 1 : 2;
+
+            // The path to sunlight shortens rapidly near the outside of a
+            // twisting band. Keep this independent of the projected quad size.
+            const float Shell = FMath::SmoothStep(.28f, .93f, Layer);
+            const float Fold = .76f + .24f * FMath::Sin(Angle * 3.f - H * 6.f - Time * 1.8f);
+            const float Exposure = Shell * Fold * (.27f * Direct + .42f * Rim);
+            Light = FLinearColor(.022f, .020f, .018f) * (.73f + Shell * 1.1f + .44f * Fold)
+                + Evening * Exposure;
+            Light.A = bStrand ? .92f : 1.f;
+            if (bTangent)
+            {
+                Length *= .58f;
+                Width = Length * Stream.FRandRange(.38f, .73f);
+                Row = 2;
+                Light = Evening * (.46f + .37f * Fold);
+                Light.A = Rim * (1.f - Aerial) * (1.f - .26f * MotionReduction);
+            }
         }
         const float Fade = FMath::SmoothStep(0.f, bDust ? .09f : .063f, Life) * FMath::SmoothStep(0.f, .15f, 1.f - Life);
         const float ParcelScale = bSpray ? FMath::Lerp(CoreRadius, Radius, .48f) * .88f : bDust ? CoreRadius * .86f : CoreRadius;
         float Size = ParcelScale * Fade;
-        if (Row == 2 || Row == 3 || Row == 5 || Row == 7) Size *= .50f + .72f * Sun;
         if (bStrand || bSpray) Size *= 1.f - .90f * MotionReduction;
         // Keep the top of the column in the cloud deck as the circulation
         // narrows. Only the upper altitude decouples from ground radius.
@@ -247,6 +328,22 @@ void AStormVortex::Animate(const FVector& Ground, float Radius, float Seconds, c
         const FVector Axis(.046f * H * FMath::Sin(.78f * Time - H),
             H * (-.12f + .075f * FMath::Cos(.52f * Time - .84f * H)), Height);
         const FVector Center = (Axis + Orbit * Radial) * ParcelScale;
+        if (bDust)
+        {
+            const float Wet = Pavement(Ground + Center);
+            PavedContact += Wet;
+            // The foot shades the inward part of the spray. A grazing ray
+            // still catches droplets thrown beyond that shadow.
+            const float Shade = FMath::SmoothStep(.18f, .66f, Orbit);
+            const float Scattering = (.035f + .24f * Direct + .43f * Rim) * (.48f + .52f * Shade);
+            const FLinearColor Soil = FLinearColor(.069f, .042f, .028f) + Evening * (.65f * Scattering);
+            const FLinearColor Mist = FLinearColor(.052f, .066f, .074f) + Evening * Scattering;
+            Light = (Soil * (1.f - Wet) + Mist * Wet) * (.49f + .51f * Shade);
+            Light.A = FMath::Lerp(1.f, bSpray ? 1.f : .84f, Wet);
+            // Water forms flatter, longer streaks above the pavement.
+            Length *= 1.f + Wet * .18f;
+            Width *= 1.f - Wet * .23f;
+        }
         // Looking down the funnel can put the upper circulation in the way.
         // Trim only the wisps crossing the sightline to the ground contact.
         if (H > .95f)
@@ -265,14 +362,19 @@ void AStormVortex::Animate(const FVector& Ground, float Radius, float Seconds, c
         FMath::SinCos(&S, &C, Roll);
         const FVector Along = (Right * C + Up * S) * (Size * Length);
         const FVector Across = (Up * C - Right * S) * (Size * Width);
-        Parcels.Add(FParcel{Center, Along, Across, Center | View, Row * Columns + Index % Columns});
+        // Spray repeats every four indices. Mix high bits so the spray
+        // still draws from all four atlas columns.
+        const int32 Column = int32((uint32(Index) * 2654435769u) >> 30);
+        Parcels.Add(FParcel{Center, Along, Across, Center | View, Row * Columns + Column, Light.ToFColor(false)});
     }
+    PavedContact /= DustCount;
 
     // Submit in camera depth order so dust passes behind and in front of the
     // opaque core instead of drawing a ring on top of the funnel.
     Parcels.Sort([](const FParcel& A, const FParcel& B) { return A.Depth < B.Depth; });
     Vertices.Reset();
     UVs.Reset();
+    Lighting.Reset();
     for (const FParcel& P : Parcels)
     {
         Vertices.Add(P.Center - P.Along + P.Across);
@@ -285,6 +387,7 @@ void AStormVortex::Animate(const FVector& Ground, float Radius, float Seconds, c
         UVs.Emplace(double(X) / Columns, double(Y + 1) / Rows);
         UVs.Emplace(double(X + 1) / Columns, double(Y + 1) / Rows);
         UVs.Emplace(double(X + 1) / Columns, double(Y) / Rows);
+        for (int32 I = 0; I < 4; ++I) Lighting.Add(P.Light);
     }
     if (Cloud->GetNumSections() == 0)
     {
@@ -294,11 +397,11 @@ void AStormVortex::Animate(const FVector& Ground, float Radius, float Seconds, c
         {
             Faces.Append({I, I + 1, I + 2, I, I + 2, I + 3});
         }
-        Cloud->CreateMeshSection(0, Vertices, Faces, {}, UVs, {}, {}, false);
+        Cloud->CreateMeshSection(0, Vertices, Faces, {}, UVs, Lighting, {}, false);
     }
     else
     {
-        Cloud->UpdateMeshSection(0, Vertices, {}, UVs, {}, {});
+        Cloud->UpdateMeshSection(0, Vertices, {}, UVs, Lighting, {});
     }
     AnimateChips(Radius, Time, MotionReduction);
 }

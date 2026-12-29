@@ -15,6 +15,8 @@
 #include "Components/VolumetricCloudComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "MaterialShared.h"
+#include "SceneInterface.h"
 #include "UObject/ConstructorHelpers.h"
 
 namespace Street
@@ -22,6 +24,7 @@ namespace Street
     constexpr int32 Box = 0, Drum = 1, Ball = 2, Cone = 3;
     constexpr uint32 Iron = 0x3d4649, Glass = 0x293d47, Bone = 0xd5ceb7, Wood = 0x76533d;
     constexpr uint32 Tin = 0x808c90, Rust = 0x984133, Asphalt = 0x42484d, Orange = 0xff7118;
+    constexpr uint32 Soil = 0x635f48, Stubble = 0xb09753, Fallow = 0x8e7d47;
     const FVector Supports[] = {{14400, 2200, 0}, {16920, 2200, 0}, {19000, 2200, 0}};
 
     FLinearColor Pigment(uint32 RGB)
@@ -124,6 +127,7 @@ void AStormStreet::Place(FVector Center, FVector Size, uint32 Color, FRotator Ro
         Batch->SetStaticMesh(Shapes[Shape]);
         UMaterialInterface* Finish = Surface;
         if (bPavement) Finish = AsphaltMaterial;
+        else if (Color == Street::Soil || Color == Street::Stubble || Color == Street::Fallow) Finish = SoilMaterial;
         else if (Color == Street::Wood) Finish = TimberMaterial;
         else if (Color == Street::Tin || Color == Street::Iron || Color == Street::Rust ||
             Color == Street::Glass || Color == Street::Orange) Finish = SteelMaterial;
@@ -142,12 +146,18 @@ void AStormStreet::Place(FVector Center, FVector Size, uint32 Color, FRotator Ro
 
 bool AStormStreet::HasStormMaterials() const
 {
-    return AsphaltMaterial && TimberMaterial && SteelMaterial && Dressing->HasVegetation();
+    if (!AsphaltMaterial || !SoilMaterial || !TimberMaterial || !SteelMaterial || !Dressing->HasVegetation() ||
+        !GetWorld() || !GetWorld()->Scene) return false;
+    const auto Platform = GetWorld()->Scene->GetShaderPlatform();
+    const auto* Asphalt = AsphaltMaterial->GetMaterialResource(Platform);
+    const auto* Soil = SoilMaterial->GetMaterialResource(Platform);
+    return Asphalt && Asphalt->HasValidGameThreadShaderMap() && Soil && Soil->HasValidGameThreadShaderMap();
 }
 
 void AStormStreet::BeginPlay()
 {
     Super::BeginPlay();
+    SoilMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Storm/M_Soil.M_Soil"));
     AsphaltMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Storm/M_Asphalt.M_Asphalt"));
     TimberMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Storm/M_Timber.M_Timber"));
     SteelMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Storm/M_Steel.M_Steel"));
@@ -223,7 +233,7 @@ void AStormStreet::BuildRoads()
 {
     using namespace Street;
     Obstacle({0, 0, -68}, {400000, 400000, 100}, true);
-    Place({0, 0, -218}, {400000, 400000, 400}, 0x635f48);
+    Place({0, 0, -218}, {400000, 400000, 400}, Soil);
     for (int32 X : {-7350, 0, 7350})
     {
         Place({double(X), 0, -10}, {1590, 39000, 18}, Asphalt);
@@ -402,7 +412,7 @@ void AStormStreet::BuildOutskirts()
         }
         for (int32 I = -20; I <= 20; ++I)
         {
-            Place({I * 1730., Side * 22000., -12}, {1710, 20000, 9}, I % 2 ? 0xb09753 : 0x8e7d47);
+            Place({I * 1730., Side * 22000., -12}, {1710, 20000, 9}, I % 2 ? Stubble : Fallow);
         }
     }
 }

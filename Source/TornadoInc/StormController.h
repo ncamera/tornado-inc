@@ -9,6 +9,7 @@
 #include "StormJourneyFilm.h"
 #include "StormController.generated.h"
 
+struct FStormTimings;
 class AStormStreet;
 class AStormVortex;
 class AStormEvacuation;
@@ -135,6 +136,7 @@ private:
     void RunRescueChecks(int32 Frame);
     void RunFastenerChecks(int32 Frame);
     void RunStorefrontChecks(int32 Frame);
+    void RunLightingChecks(int32 Frame);
     double PreviousLift = 0;
     void CheckMixer();
     void RunPhysicsChecks(float Dt);
@@ -188,6 +190,7 @@ private:
         TMap<int32, FTransform> Held;
         FString Report;
         FString Csv;
+        TSharedPtr<FStormTimings> Timings;
     };
     FReplay Replay;
     bool bAudioCheck = false;
@@ -211,4 +214,5 @@ private:
     int32 ReferenceHits = 0;
     float ReferenceFold = 0.f;
     float ReferenceClock = 0.f;
+    uint32 HeldStormMesh = 0;
 };

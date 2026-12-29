@@ -1,5 +1,6 @@
 #include "StormController.h"
 #include "StormStreet.h"
+#include "StormVortex.h"
 #include "StormWorkshop.h"
 #include "StormRoofLoad.h"
 #include "Components/AudioComponent.h"
@@ -529,6 +530,11 @@ void AStormController::RunFeedbackChecks(float RealStep)
             RecordCheck(FString::Printf(TEXT("StormCheck complete failures=%d"), Failures));
         }
         if (Frame >= 2035) UKismetSystemLibrary::QuitGame(this, this, EQuitPreference::Quit, false);
+        return;
+    }
+    if (Frame >= 2400)
+    {
+        RunLightingChecks(Frame - 2400);
         return;
     }
     if (Frame >= 2300)
@@ -1362,7 +1368,94 @@ void AStormController::RunStorefrontChecks(int32 Frame)
         const FString Name = FString(bTall ? TEXT("ShopTall") : TEXT("ShopLow")) + Views[N / 9] + TEXT(".png");
         FScreenshotRequest::RequestScreenshot(FPaths::Combine(FPaths::ScreenShotDir(), Name), true, false);
     }
-    if (Frame == 2 * Sequence - 1)
+    if (Frame == 2 * Sequence - 1) CheckFrame = 2399;
+}
+
+void AStormController::RunLightingChecks(int32 Frame)
+{
+    auto Verify = [this](bool bPass, const TCHAR* Name)
+    {
+        if (!bPass) ++Failures;
+        RecordCheck(FString::Printf(TEXT("StormCheck %s %s"), bPass ? TEXT("PASS") : TEXT("FAIL"), Name));
+    };
+    auto Capture = [](const TCHAR* Name)
+    {
+        FScreenshotRequest::RequestScreenshot(FPaths::Combine(FPaths::ScreenShotDir(), FString(Name) + TEXT(".png")), true, false);
+    };
+
+    // Keep the same ground position and cloud phase as the eye moves around the street.
+    if (Frame < 36)
+    {
+        if (!Frame)
+        {
+            bReducedMotion = false;
+            ShowMenu(true);
+            StartRun();
+            Ground = FVector(-3500., 0., 0.);
+            FrameStorm(.7f);
+        }
+        Orbit = Frame < 12 ? 0.f : Frame < 24 ? -45.f : 45.f;
+        FrameStorm(0.f);
+        if (Frame == 10)
+        {
+            Verify(Vortex->HasStormMaterial() && Street->HasStormMaterials(), TEXT("cooked storm lighting"));
+            Verify(Vortex->PavementFraction() > .90f, TEXT("pavement spray"));
+            Capture(TEXT("StreetLight"));
+        }
+        if (Frame == 22) Capture(TEXT("OrbitLeft"));
+        if (Frame == 34) Capture(TEXT("OrbitRight"));
+        return;
+    }
+
+    // Strafe across an open verge east of the shops, then widen and plan a return.
+    constexpr float Step = 1.f / 30.f;
+    // Hold the same simulation step for two rendered pause frames.
+    const int32 Tick = Frame - 36;
+    const int32 N = Tick - FMath::Clamp(Tick - 19, 0, 2);
+    bSuspended = Tick == 20 || Tick == 21;
+    if (!N)
+    {
+        bReducedMotion = true;
+        StartRun();
+        Ground = FVector(10900., 0., 0.);
+    }
+    if (N == 45) bWide = true;
+    if (N == 100) ZoomGoal = 1.f;
+    const FVector2D Move = N < 42 ? FVector2D(0., 1.) : N >= 100 ? FVector2D(0., -1.) : FVector2D::ZeroVector;
+    Simulate(Step, Move);
+    FrameStorm(Step);
+    if (Tick == 19)
+    {
+        const float Wet = Vortex->PavementFraction();
+        Verify(Wet > .25f && Wet < .75f && FMath::Abs(Ground.Y - 805.) < 45., TEXT("mixed shoulder"));
+        Capture(TEXT("Shoulder"));
+        HeldStormMesh = Vortex->PresentationHash();
+        ReferenceClock = TimeLeft;
+        ReferencePosition = Ground;
+    }
+    if (Tick == 21)
+        Verify(bSuspended && Vortex->PresentationHash() == HeldStormMesh && TimeLeft == ReferenceClock &&
+            Ground.Equals(ReferencePosition), TEXT("storm light pause"));
+    if (Tick == 22)
+        Verify(!bSuspended && Vortex->PresentationHash() != HeldStormMesh && TimeLeft < ReferenceClock &&
+            Ground.Y > ReferencePosition.Y, TEXT("storm light resume"));
+    if (N == 43)
+    {
+        Verify(Vortex->PavementFraction() < .05f && Ground.Y > 1900., TEXT("dry field"));
+        Capture(TEXT("FieldDust"));
+    }
+    if (N == 97)
+    {
+        Verify(Shape > .99f && MotionBlend == 1.f && Vortex->GetActorLocation().Equals(Ground), TEXT("wide contact"));
+        Capture(TEXT("WideSkirt"));
+    }
+    if (N == 151)
+    {
+        Verify(Zoom > .99f && Ground.Y < 0. && Vortex->GetActorLocation().Equals(Ground) &&
+            bMuted && bReducedMotion && TimeLeft < 175.f && !bFinished, TEXT("steer through spray"));
+        Capture(TEXT("StormPlan"));
+    }
+    if (N == 154)
     {
         ShowMenu(true);
         StartRun();

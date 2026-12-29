@@ -6,6 +6,7 @@
 
 class UMaterialInterface;
 class UProceduralMeshComponent;
+class UTexture2D;
 
 UCLASS()
 class TORNADOINC_API AStormVortex : public AActor
@@ -15,6 +16,9 @@ class TORNADOINC_API AStormVortex : public AActor
 public:
     AStormVortex();
     void Animate(const FVector& Ground, float Radius, float Seconds, const FVector& Eye, float MotionReduction);
+    bool HasStormMaterial() const;
+    float PavementFraction() const { return PavedContact; }
+    uint32 PresentationHash() const;
 
 protected:
     virtual void BeginPlay() override;
@@ -27,7 +31,10 @@ private:
     TObjectPtr<UProceduralMeshComponent> Bank;
 
     UPROPERTY()
-    TObjectPtr<UMaterialInterface> CloudMaterial;
+    TObjectPtr<UMaterialInterface> BankMaterial;
+
+    UPROPERTY()
+    TObjectPtr<UTexture2D> Atlas;
 
     struct FParcel
     {
@@ -36,13 +43,16 @@ private:
         FVector Across;
         double Depth;
         int32 Tile;
+        FColor Light;
     };
 
     TArray<FParcel> Parcels;
     TArray<FVector> Vertices;
     TArray<FVector2D> UVs;
+    TArray<FColor> Lighting;
     TArray<FVector> ChipPositions;
     TArray<FVector> ChipNormals;
+    float PavedContact = 0.f;
 
     void AnimateChips(float Radius, float Time, float MotionReduction);
 };
