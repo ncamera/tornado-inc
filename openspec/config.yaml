@@ -1,6 +1,6 @@
 schema: spec-driven
 context: |
-  Write all files in English. Tornado Inc is a Windows UE5 game in preproduction.
+  Write all files in English. Tornado Inc is a Windows UE5 game in active development.
   See GAME_DESIGN.md, docs/CHECKPOINTS.md and GOAL.md.
   The owner approved continuous live zoom from pursuit to aerial steering.
   Treat visual references as targets and record what actually ran.

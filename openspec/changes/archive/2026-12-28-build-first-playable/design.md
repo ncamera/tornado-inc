@@ -6,7 +6,7 @@ Only reference frames and design documents exist. The owner approved continuous 
 
 ## Goals / Non-Goals
 
-P01 tests turning, breaking objects and replay in a Windows package. Keep the street small enough for frequent iteration. Photorealism, structural damage and career saves have later tests in [the roadmap](../../../docs/CHECKPOINTS.md).
+P01 tests turning, breaking objects and replay in a Windows package. Keep the street small enough for frequent iteration. Photorealism, structural damage and career saves have later tests in [the roadmap](../../../../docs/CHECKPOINTS.md).
 
 ## Decisions
 

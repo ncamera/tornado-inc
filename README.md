@@ -10,7 +10,7 @@ Steer a tornado through a world that rebuilds against your last attack. Pull bac
 
 - [Development goal](GOAL.md) and [game design](GAME_DESIGN.md)
 - [Playable checkpoints, test scenarios and delivery paths](docs/CHECKPOINTS.md)
-- [First playable proposal](openspec/changes/build-first-playable/proposal.md) and [implementation checklist](openspec/changes/build-first-playable/tasks.md)
+- [First playable proposal](openspec/changes/archive/2026-12-28-build-first-playable/proposal.md) and [implementation checklist](openspec/changes/archive/2026-12-28-build-first-playable/tasks.md)
 - [The Divide, aerial steering](concepts/the-divide.png) and [image prompts](concepts/PROMPTS.md)
 
 ## Play Wind Test

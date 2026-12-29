@@ -14,9 +14,9 @@
 ## 3. Checkpoint delivery
 
 - [x] 3.1 Isolate writable state and stage complete offline packages. Test concurrent disposable IDs, independent settings, absence of listeners and a failed update with a test shortcut.
-- [ ] 3.2 Review the full change independently, resolve findings and record strict OpenSpec validation and the tested source revision.
-- [ ] 3.3 Run all three capability specs on the packaged revision, record results and verify launch from the final directory before updating Play Latest.
-- [ ] 3.4 Send the checkpoint details and verify the reported paths, controls and challenge match the delivered build.
+- [x] 3.2 Review the full change independently, resolve findings and record strict OpenSpec validation and the tested source revision.
+- [x] 3.3 Run all three capability specs on the packaged revision, record results and verify launch from the final directory before updating Play Latest.
+- [x] 3.4 Send the checkpoint details and verify the reported paths, controls and challenge match the delivered build.
 
 ## Workflow follow-up
 

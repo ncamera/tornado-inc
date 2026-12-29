@@ -1,6 +1,6 @@
 # Playable checkpoints
 
-The owner approved continuous live zoom and playable snapshots throughout development. Players can keep playing older versions while work continues. The sequence and checks below are proposed for [Tornado Inc](../GAME_DESIGN.md). They describe future tests. No playable build has been verified yet.
+The owner approved continuous live zoom and playable snapshots throughout development. Players can keep playing older versions while work continues. The sequence and checks below are proposed for [Tornado Inc](../GAME_DESIGN.md). The [P01 Windows checkpoint](../openspec/changes/archive/2026-12-28-build-first-playable/evidence.md) has passed its packaged checks. Later stages remain in development.
 
 ## What to play and what to prove
 
