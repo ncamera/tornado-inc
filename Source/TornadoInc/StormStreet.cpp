@@ -1,4 +1,7 @@
 #include "StormStreet.h"
+#include "StormDressing.h"
+#include "StormWorkshop.h"
+#include "Engine/World.h"
 
 #include "Components/DirectionalLightComponent.h"
 #include "Components/ExponentialHeightFogComponent.h"
@@ -40,27 +43,28 @@ AStormStreet::AStormStreet()
     auto* Sun = CreateDefaultSubobject<UDirectionalLightComponent>(TEXT("EveningSun"));
     Sun->SetupAttachment(RootComponent);
     Sun->SetMobility(EComponentMobility::Movable);
-    Sun->SetRelativeRotation(FRotator(-23, -122, 0));
-    Sun->SetIntensity(12.f);
-    Sun->SetLightColor(Street::Pigment(0xffe2b9));
+    Sun->SetRelativeRotation(FRotator(-13, -151, 0));
+    Sun->SetIntensity(18.f);
+    Sun->SetLightColor(Street::Pigment(0xffd6a0));
+    Sun->SetLightSourceAngle(2.2f);
     Sun->SetAtmosphereSunLight(true);
     Sun->SetDynamicShadowDistanceMovableLight(26000.f);
     Sun->SetDynamicShadowCascades(4);
 
     auto* Air = CreateDefaultSubobject<USkyAtmosphereComponent>(TEXT("Horizon"));
     Air->SetupAttachment(RootComponent);
-    Air->SetSkyLuminanceFactor(FLinearColor(0.57f, 0.67f, 0.76f));
+    Air->SetSkyLuminanceFactor(FLinearColor(0.41f, 0.52f, 0.63f));
     auto* Clouds = CreateDefaultSubobject<UVolumetricCloudComponent>(TEXT("ShelfCloud"));
     Clouds->SetupAttachment(RootComponent);
-    Clouds->SetLayerBottomAltitude(0.7f);
-    Clouds->SetLayerHeight(4.f);
-    Clouds->SetViewSampleCountScale(0.5f);
+    Clouds->SetLayerBottomAltitude(0.45f);
+    Clouds->SetLayerHeight(5.f);
+    Clouds->SetViewSampleCountScale(0.8f);
 
     auto* Sky = CreateDefaultSubobject<USkyLightComponent>(TEXT("SkyFill"));
     Sky->SetupAttachment(RootComponent);
     Sky->SetMobility(EComponentMobility::Movable);
     Sky->SetRealTimeCapture(true);
-    Sky->SetIntensity(1.5f);
+    Sky->SetIntensity(2.5f);
     Sky->SetLightColor(Street::Pigment(0xc2dcff));
     Sky->SetLowerHemisphereColor(FLinearColor(0.09f, 0.085f, 0.08f));
 
@@ -80,13 +84,25 @@ AStormStreet::AStormStreet()
     Lens.bOverride_AutoExposureBias = true;
     Lens.AutoExposureMinBrightness = Lens.AutoExposureMaxBrightness = 0.8f;
     Lens.AutoExposureBias = 0.5f;
+    Lens.bOverride_ScreenSpaceReflectionIntensity = true;
+    Lens.ScreenSpaceReflectionIntensity = 90.f;
+    Lens.bOverride_ScreenSpaceReflectionQuality = true;
+    Lens.ScreenSpaceReflectionQuality = 75.f;
+    Lens.bOverride_AmbientOcclusionIntensity = true;
+    Lens.AmbientOcclusionIntensity = 0.94f;
+    Lens.bOverride_AmbientOcclusionRadius = true;
+    Lens.AmbientOcclusionRadius = 95.f;
+    Lens.bOverride_BloomIntensity = true;
+    Lens.BloomIntensity = .32f;
 }
 
 void AStormStreet::Place(FVector Center, FVector Size, uint32 Color, FRotator Rotation,
                         int32 Shape, TArray<FPiece>* Pieces, bool bBreakable)
 {
     // Keep frequently updated debris separate from the stationary scenery.
-    const uint32 Key = Color | (uint32(Shape) << 24) | (uint32(bBreakable) << 28);
+    const bool bPavement = Color == Street::Asphalt ||
+        ((Color == Street::Bone || Color == 0xffc139) && Size.Z <= 2. && Center.Z <= 1.);
+    const uint32 Key = Color | (uint32(Shape) << 24) | (uint32(bBreakable) << 28) | (uint32(bPavement) << 29);
     auto*& Batch = Batches.FindOrAdd(Key);
     if (!Batch)
     {
@@ -97,7 +113,12 @@ void AStormStreet::Place(FVector Center, FVector Size, uint32 Color, FRotator Ro
         Batch->SetCollisionEnabled(ECollisionEnabled::NoCollision);
         Batch->SetCanEverAffectNavigation(false);
         Batch->SetStaticMesh(Shapes[Shape]);
-        auto* Material = UMaterialInstanceDynamic::Create(Surface, this);
+        UMaterialInterface* Finish = Surface;
+        if (bPavement) Finish = AsphaltMaterial;
+        else if (Color == Street::Wood) Finish = TimberMaterial;
+        else if (Color == Street::Tin || Color == Street::Iron || Color == Street::Rust ||
+            Color == Street::Glass || Color == Street::Orange) Finish = SteelMaterial;
+        auto* Material = UMaterialInstanceDynamic::Create(Finish ? Finish : Surface.Get(), this);
         Material->SetVectorParameterValue(TEXT("Color"), Street::Pigment(Color));
         Batch->SetMaterial(0, Material);
         Batch->RegisterComponent();
@@ -110,9 +131,18 @@ void AStormStreet::Place(FVector Center, FVector Size, uint32 Color, FRotator Ro
     }
 }
 
+bool AStormStreet::HasStormMaterials() const
+{
+    return AsphaltMaterial && TimberMaterial && SteelMaterial && Dressing->HasVegetation();
+}
+
 void AStormStreet::BeginPlay()
 {
     Super::BeginPlay();
+    AsphaltMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Storm/M_Asphalt.M_Asphalt"));
+    TimberMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Storm/M_Timber.M_Timber"));
+    SteelMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Storm/M_Steel.M_Steel"));
+    Dressing = GetWorld()->SpawnActor<AStormDressing>();
     BuildRoads();
     BuildOutskirts();
 
@@ -227,29 +257,19 @@ void AStormStreet::BuildShop(double X, double Y, double Width, double Height, ui
     Block.ShopHeight = Height;
     const FVector Half(Width * .5 + 60., 1130., Height + 320.);
     Block.Bounds = FBox(FVector(X, Y, 0.) - Half, FVector(X, Y, 0.) + Half);
+    if (bWorkshop)
+    {
+        Block.bWorkshop = true;
+        Workshop = GetWorld()->SpawnActor<AStormWorkshop>(FVector(X, Y, 0), FRotator::ZeroRotator);
+        return;
+    }
     auto Part = [&](double DX, double DY, double Z, FVector Dimensions, uint32 Finish, double Slope = 0.)
     {
         Place({X + DX, Y + Side * DY, Z}, Dimensions, Finish,
               FRotator(0, 0, Side * Slope), Box, &Block.Pieces);
     };
-    Part(0, 0, Height * .5 - 9, {Width, 1800, Height + 18}, bWorkshop ? Rust : Color);
+    Part(0, 0, Height * .5 - 9, {Width, 1800, Height + 18}, Color);
     Part(0, 0, 26, {Width + 12., 1810, 54}, Iron);
-    if (bWorkshop)
-    {
-        for (int32 S : {-1, 1})
-        {
-            Part(0, S * 475., Height + 106., {Width + 80., 985, 20}, Tin, S * 14.);
-            for (int32 Rib = -6; Rib <= 6; ++Rib)
-                Part(Rib * 142., S * 475., Height + 120., {9, 985, 12}, Bone, S * 14.);
-            Part(S * (Width * .5 - 19.), 0, Height + 54., {38, 1170, 115}, Rust);
-            Part(S * (Width * .5 - 19.), 0, Height + 147., {38, 585, 90}, Rust);
-            Part(S * 428., -910, 215, {646, 25, 430}, Bone);
-            for (int32 J = 1; J <= 8; ++J)
-                Part(S * 428., -925, J * 47., {646, 9, 7}, Tin);
-            Part(S * 428., -932, 301, {583, 9, 65}, Glass);
-        }
-    }
-    else
     {
         Part(0, 0, Height, {Width + 35., 1835, 38}, Bone);
         Part(0, 0, Height + 22., {Width - 56., 1740, 10}, Iron);
@@ -269,8 +289,23 @@ void AStormStreet::BuildShop(double X, double Y, double Width, double Height, ui
         }
         Part(0, -937, 137, {149, 32, 270}, Wood);
         Part(0, -957, 155, {119, 14, 185}, Glass);
-        Part(0, -1003, 343, {Width - 70., 214, 21}, Rust, -12.);
-        Part(0, -1104, 305, {Width - 70., 12, 40}, Rust);
+        const uint32 Canvas = Height > 650. ? (X > 0 ? 0x38554d : Rust) : (Y > 0 ? 0x4b5562 : 0x90552c);
+        const double Span = Width - 70.;
+        Part(0, -1003, 343, {Span, 214, 21}, Canvas, -12.);
+        Part(0, -1104, 305, {Span, 12, 40}, Canvas);
+        for (int32 Rib = -5; Rib <= 5; ++Rib)
+        {
+            const double DX = Rib * Span / 11.;
+            Part(DX, -1003, 355, {Height > 650. ? 9. : 54., 214, 3}, Bone, -12.);
+            Part(DX, -1111, 305, {Height > 650. ? 9. : 54., 3, 40}, Bone);
+        }
+        for (int32 S : {-1, 1})
+        {
+            Part(S * (Width * .5 - 34.), -919, Height * .5, {39, 52, Height}, Bone);
+            Part(S * (Width * .5 - 54.), -951, Height * .5, {12, 12, Height}, Iron);
+            Part(S * Width * .28, -939, 261, {Width * .39, 16, 9}, Bone);
+            Part(S * Width * .28, -936, 46, {Width * .39, 56, 12}, Bone);
+        }
         Part(0, -943, 385, {Width - 25., 98, 19}, Bone);
     }
     Block.StrapStart = Block.Pieces.Num();
@@ -279,7 +314,7 @@ void AStormStreet::BuildShop(double X, double Y, double Width, double Height, ui
         const double DX = S * Width * .43;
         Part(DX, -963, Height * .5, {47, 19, Height}, Iron);
         Part(DX, -965, Height - 72., {62, 23, 86}, 0xffbf35);
-        Part(DX, -485, Height + (bWorkshop ? 125 : 40), {47, 1010, 16}, Iron, bWorkshop ? -14. : 0.);
+        Part(DX, -485, Height + 40, {47, 1010, 16}, Iron);
     }
 }
 
@@ -351,14 +386,6 @@ void AStormStreet::BuildOutskirts()
                 Place({X, Side * 9300., Height * .5 - 15.}, {2030, 1620, Height}, I % 2 ? Wood : Bone);
                 Place({X, Side * 9300., Height}, {2110, 1700, 46}, Iron);
             }
-            const double Y = Side * Random.FRandRange(10500.f, 12900.f);
-            for (int32 N = 0; N < 4; ++N)
-            {
-                const double TreeX = X + N * 624.;
-                const double H = Random.FRandRange(500.f, 1330.f);
-                Place({TreeX, Y, H * .25}, {48, 48, H * .6}, Wood, {}, Drum);
-                Place({TreeX, Y, H * .68}, {H * .67, H * .73, H * .84}, I % 3 ? 0x48553d : 0x686838, {}, Ball);
-            }
         }
         for (int32 I = -20; I <= 20; ++I)
         {
@@ -414,6 +441,7 @@ void AStormStreet::BreakTarget(FTarget& Target, const FVector& Ground, float Pow
 void AStormStreet::Step(float Dt, const FVector& Ground, float Radius, float Power)
 {
     if (Dt <= 0 || Radius <= 0) return;
+    DistrictTime += Dt;
     if (bInCrossing) StepStructures(Dt, Ground, Radius, Power);
     for (FTarget& Target : Targets)
     {
@@ -475,8 +503,14 @@ void AStormStreet::ResetStreet()
 
 void AStormStreet::UpdateOcclusion(const FVector& Eye, const FVector& Ground)
 {
+    Dressing->UpdateDressing(DistrictTime, Eye, Ground);
     for (FBlock& Block : Blocks)
     {
+        if (Block.bWorkshop)
+        {
+            Workshop->UpdateWorkshop(Block.Stage, Block.PeelTime, Block.FallTime, bReinforced, Eye, Ground);
+            continue;
+        }
         if (Block.Stage > 0)
         {
             // After failure, the intact building envelope no longer describes
@@ -528,6 +562,7 @@ void AStormStreet::RenderBlock(const FBlock& Block)
 void AStormStreet::ConfigureDistrict(bool bCrossing, bool bStraps)
 {
     bInCrossing = bCrossing;
+    DistrictTime = 0.f;
     bReinforced = bCrossing && bStraps;
     FallenShops = ElevatorStage = DamageEvents = 0;
     StressLabel.Reset();
@@ -620,6 +655,12 @@ void AStormStreet::StepStructures(float Dt, const FVector& Ground, float Radius,
 void AStormStreet::AnimateDamage(FBlock& Block, float Dt)
 {
     const bool bFalling = Block.Stage == 2;
+    if (Block.bWorkshop)
+    {
+        Block.PeelTime = FMath::Min(5.f, Block.PeelTime + Dt);
+        if (bFalling) Block.FallTime = FMath::Min(5.f, Block.FallTime + Dt);
+        return;
+    }
     if (bFalling ? Block.FallTime >= 3.f : Block.PeelTime >= 2.5f) return;
     Block.PeelTime += Dt;
     if (bFalling) Block.FallTime += Dt;

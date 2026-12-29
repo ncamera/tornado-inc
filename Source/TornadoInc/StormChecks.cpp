@@ -1,5 +1,6 @@
 #include "StormController.h"
 #include "StormStreet.h"
+#include "StormWorkshop.h"
 #include "StormEvacuation.h"
 #include "Misc/FileHelper.h"
 #include "Trace/Config.h"
@@ -49,8 +50,12 @@ void AStormController::QueueCheckInput()
     Key(1170, 1171, EKeys::Escape);
     Key(1172, 1173, EKeys::R);
     Key(1205, 1206, EKeys::Two);
-    Key(1228, 1229, EKeys::Escape);
-    Key(1232, 1233, EKeys::Q);
+    Key(1280, 1281, EKeys::Escape);
+    Key(1290, 1291, EKeys::Escape);
+    Key(1398, 1399, EKeys::Escape);
+    Key(1400, 1401, EKeys::R);
+    Key(1480, 1481, EKeys::Escape);
+    Key(1484, 1485, EKeys::Q);
     if (Next == 33)
         InputKey(FInputKeyEventArgs(nullptr, FInputDeviceId::CreateFromInternalId(0), EKeys::MouseWheelAxis,
             -1.f, 1.f / 30.f, 1, FPlatformTime::Cycles64()));
@@ -198,7 +203,7 @@ void AStormController::RunCrossingChecks()
         Velocity = FVector::ZeroVector;
         Simulate(Seconds, FVector2D::ZeroVector);
     };
-    if (Frame <= 1173 || Frame == 1205 || Frame >= 1228) ReadControls(Dt);
+    if (Frame <= 1173 || Frame == 1205) ReadControls(Dt);
     if (Frame == 968)
     {
         Verify(bReady && bCrossing && TimeLeft == 180.f, TEXT("select Crossing"));
@@ -328,11 +333,88 @@ void AStormController::RunCrossingChecks()
         Verify(bFinished && Shops == 0 && ElevatorStage == 0, TEXT("missed objective"));
     }
     if (Frame == 1215) Capture(TEXT("Loss"));
-    if (Frame == 1225) StartRun();
-    FrameStorm(Dt);
-    if (Frame == 1230)
-        RecordCheck(FString::Printf(TEXT("StormCheck complete failures=%d"), Failures));
+    // Keep the camera still at the roof line. At the center of the street a
+    // wide vortex needs 1.25 seconds to lift the first corner of the workshop.
+    const float FrameStep = Frame >= 1225 ? 1.f / 30.f : Dt;
+    if (Frame == 1225)
+    {
+        ShowMenu(true);
+        StartRun();
+        Ground = FVector(-3780, 0, 0);
+        bWide = true;
+        Shape = 1.f;
+        Verify(Street->HasStormMaterials(), TEXT("cooked surface graphs"));
+    }
+    if (Frame == 1320) ZoomGoal = 1.f;
+    if (Frame == 1350) ZoomGoal = 0.f;
+    if (Frame == 1401)
+    {
+        Ground = FVector(-3780, 0, 0);
+        bWide = true;
+        Shape = 1.f;
+    }
+    if (Frame == 1420)
+    {
+        StartRun();
+        Ground = FVector(-3700, 690, 0);
+        Orbit = 18.f;
+    }
+    if (Frame >= 1225) ReadControls(FrameStep);
+    FrameStorm(FrameStep);
+    const auto* Roof = Street->GetWorkshop();
     if (Frame == 1240)
+    {
+        Verify(!Roof->ReleasedPanels() && !Roof->FoldAngle() && !Shops, TEXT("workshop intact"));
+        Capture(TEXT("Intact"));
+    }
+    if (Frame == 1276)
+    {
+        ReferenceFold = Roof->FoldAngle();
+        Verify(ReferenceFold > 0 && !Roof->ReleasedPanels() && !Shops, TEXT("edge lift"));
+        Capture(TEXT("Hinge"));
+    }
+    if (Frame == 1280)
+    {
+        ReferenceFold = Roof->FoldAngle();
+        ReferenceClock = TimeLeft;
+    }
+    if (Frame == 1289)
+    {
+        Verify(bSuspended && ReferenceFold > 0 && ReferenceFold == Roof->FoldAngle() &&
+            TimeLeft == ReferenceClock, TEXT("fold paused"));
+        Capture(TEXT("Hold"));
+    }
+    if (Frame == 1300)
+    {
+        Verify(!bSuspended && TimeLeft < ReferenceClock && Roof->ReleasedPanels() > 0 &&
+               Roof->ReleasedPanels() < 24 && !Shops, TEXT("progressive release"));
+        Capture(TEXT("Tear"));
+    }
+    if (Frame == 1316)
+    {
+        Verify(Roof->ReleasedPanels() == 24 && !Shops, TEXT("exposed frame"));
+        Capture(TEXT("Rafters"));
+    }
+    if (Frame == 1349)
+    {
+        Verify(Zoom > .99f && Roof->ReleasedPanels() == 24 && Shops == 2, TEXT("collapse at altitude"));
+        Capture(TEXT("Overhead"));
+    }
+    if (Frame == 1396)
+    {
+        Verify(Zoom < .01f && Roof->ReleasedPanels() == 24 && Shops == 2 &&
+            Score == 3000 + Broken * 100, TEXT("return to rubble"));
+        Capture(TEXT("Debris"));
+    }
+    if (Frame == 1400)
+        Verify(!Roof->FoldAngle() && !Roof->ReleasedPanels() && !Shops && !Score, TEXT("workshop retry"));
+    if (Frame == 1416) Capture(TEXT("Restored"));
+    if (Frame == 1435) Capture(TEXT("Close"));
+    if (Frame == 1460) Capture(TEXT("CloseLift"));
+    if (Frame == 1474) Capture(TEXT("CloseTear"));
+    if (Frame == 1482)
+        RecordCheck(FString::Printf(TEXT("StormCheck complete failures=%d"), Failures));
+    if (Frame == 1490)
     {
         RecordCheck(TEXT("StormCheck FAIL quit input"));
         UKismetSystemLibrary::QuitGame(this, this, EQuitPreference::Quit, false);

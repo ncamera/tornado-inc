@@ -22,8 +22,8 @@ namespace StormCloud
         constexpr int32 Width = TileSize * Columns;
         constexpr int32 Height = TileSize * Rows;
         const FColor Palette[Rows] = {
-            {38, 46, 54, 233}, {80, 88, 92, 177}, {184, 181, 167, 114}, {206, 203, 190, 88},
-            {99, 78, 63, 163}, {189, 147, 103, 109}, {42, 37, 33, 255}, {182, 130, 81, 255}
+            {41, 42, 41, 240}, {78, 78, 76, 194}, {174, 165, 146, 106}, {171, 160, 141, 47},
+            {92, 76, 64, 115}, {179, 145, 111, 84}, {42, 37, 33, 255}, {182, 130, 81, 255}
         };
         TArray<FColor> Pixels;
         Pixels.SetNumUninitialized(Width * Height);
@@ -60,6 +60,43 @@ namespace StormCloud
         Atlas->UpdateResource();
         return Atlas;
     }
+
+    // A cylindrical noise field gives the cloud base a continuous silhouette
+    // through a full orbit. Leave a break on the sunward side of the front.
+    UTexture2D* CloudBank()
+    {
+        constexpr int32 W = 2048, H = 256;
+        TArray<FColor> Pixels;
+        Pixels.SetNumUninitialized(W * H);
+        for (int32 X = 0; X < W; ++X)
+        {
+            const double Azimuth = UE_DOUBLE_TWO_PI * (X + .5) / W;
+            const FVector Direction(FMath::Cos(Azimuth), FMath::Sin(Azimuth), 0);
+            const float Sun = FMath::Pow(float(FMath::Max(0., Direction.X * .875 + Direction.Y * .484)), 17.f);
+            for (int32 Y = 0; Y < H; ++Y)
+            {
+                const float Elevation = 0.7f * (1.f - (Y + .5f) / H);
+                FVector Pos = Direction * 5. + FVector(4.16, 31., 9.4 * Elevation);
+                float Turbulence = 0;
+                for (float Weight = 1; Weight > .018f; Weight *= .54f)
+                {
+                    Turbulence += Weight * FMath::PerlinNoise3D(Pos);
+                    Pos = FVector(Pos.Y, Pos.Z, Pos.X) * 2.06 + FVector(8.13, 1.27, 72.);
+                }
+                const float Base = Elevation - (.095f + .155f * Sun) + .105f * Turbulence;
+                const float Mask = FMath::SmoothStep(-.045f, .036f, Base);
+                const float Rim = (1.f - FMath::SmoothStep(-.01f, .09f, Base)) * (.22f + .78f * Sun);
+                const float Value = FMath::Clamp(58.f - 36.f * Turbulence + Rim * 111.f, 20.f, 212.f);
+                Pixels[Y * W + X] = FColor(uint8(Value * (.84f + .34f * Rim)), uint8(Value * .96f),
+                    uint8(Value * (1.04f - Rim * .36f)), uint8(Mask * 250.f));
+            }
+        }
+        const TConstArrayView64<uint8> Bytes(reinterpret_cast<const uint8*>(Pixels.GetData()), Pixels.Num() * sizeof(FColor));
+        auto* Bank = UTexture2D::CreateTransient(W, H, PF_B8G8R8A8, NAME_None, Bytes);
+        Bank->AddressY = TA_Clamp;
+        Bank->UpdateResource();
+        return Bank;
+    }
 }
 
 AStormVortex::AStormVortex()
@@ -85,6 +122,38 @@ void AStormVortex::BeginPlay()
     Material->SetVectorParameterValue(TEXT("TintColorAndOpacity"), FLinearColor::White);
     Material->SetScalarParameterValue(TEXT("OpacityFromTexture"), 1.f);
     Cloud->SetMaterial(0, Material);
+
+    auto* Bank = NewObject<UProceduralMeshComponent>(this);
+    AddInstanceComponent(Bank);
+    Bank->SetupAttachment(Cloud);
+    Bank->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+    Bank->SetGenerateOverlapEvents(false);
+    Bank->SetCanEverAffectNavigation(false);
+    Bank->SetCastShadow(false);
+    Bank->SetTranslucentSortPriority(-1);
+    Bank->RegisterComponent();
+    auto* Sky = UMaterialInstanceDynamic::Create(CloudMaterial, this);
+    Sky->SetTextureParameterValue(TEXT("SlateUI"), StormCloud::CloudBank());
+    Sky->SetVectorParameterValue(TEXT("BackColor"), FLinearColor::Transparent);
+    Sky->SetVectorParameterValue(TEXT("TintColorAndOpacity"), FLinearColor::White);
+    Sky->SetScalarParameterValue(TEXT("OpacityFromTexture"), 1.f);
+    Bank->SetMaterial(0, Sky);
+    TArray<FVector> Corners;
+    TArray<FVector2D> Mapping;
+    TArray<int32> Indices;
+    for (int32 I = 0; I <= 96; ++I)
+    {
+        const double U = I / 96.;
+        const double A = UE_DOUBLE_TWO_PI * U;
+        const FVector P = FVector(FMath::Cos(A), FMath::Sin(A), 0) * 80000.;
+        const int32 J = Corners.Num();
+        Corners.Add(P + FVector(0, 0, 56000));
+        Corners.Add(P);
+        Mapping.Emplace(U, 0.);
+        Mapping.Emplace(U, 1.);
+        if (I) Indices.Append({J - 2, J - 1, J + 1, J - 2, J + 1, J});
+    }
+    Bank->CreateMeshSection(0, Corners, Indices, {}, Mapping, {}, {}, false);
 
     Parcels.Reserve(StormCloud::Count);
     Vertices.Reserve(4 * StormCloud::Count);
@@ -146,11 +215,11 @@ void AStormVortex::Animate(const FVector& Ground, float Radius, float Seconds, c
             const float Layer = Stream.FRand();
             Orbit = Funnel * (bStrand ? 1.03f : .86f * Layer);
             Length = Funnel * Stream.FRandRange(.74f, 1.33f);
-            Width = Length * (bStrand ? .054f : Stream.FRandRange(.39f, .74f));
+            Width = Length * (bStrand ? .16f : Stream.FRandRange(.45f, .81f));
             Row = bStrand ? 3 : Layer < .54f ? 0 : Layer < .86f ? 1 : 2;
         }
         const float Fade = FMath::SmoothStep(0.f, .085f, Life) * FMath::SmoothStep(0.f, .15f, 1.f - Life);
-        const float ParcelScale = bDebris || bDust ? Radius : CoreRadius;
+        const float ParcelScale = bDebris ? Radius : bDust ? Radius * .77f : CoreRadius;
         float Size = ParcelScale * Fade * (Row == 2 || Row == 5 ? .42f + .75f * Sun : 1.f);
         const FVector Axis(.046f * H * FMath::Sin(.78f * Time - H),
             H * (-.12f + .075f * FMath::Cos(.52f * Time - .84f * H)), H);

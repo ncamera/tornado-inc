@@ -7,6 +7,8 @@
 class UInstancedStaticMeshComponent;
 class UMaterialInterface;
 class UStaticMesh;
+class AStormWorkshop;
+class AStormDressing;
 
 UCLASS()
 class TORNADOINC_API AStormStreet : public AActor
@@ -27,6 +29,8 @@ public:
     void UpdateOcclusion(const FVector& Eye, const FVector& Ground);
     int32 GetBrokenCount() const { return BrokenCount; }
     int32 GetTargetCount() const { return Targets.Num(); }
+    AStormWorkshop* GetWorkshop() const { return Workshop; }
+    bool HasStormMaterials() const;
 
 protected:
     virtual void BeginPlay() override;
@@ -56,6 +60,7 @@ private:
         float PeelTime = 0;
         bool bSupportsOnly = false;
         bool bPoseDirty = false;
+        bool bWorkshop = false;
     };
 
     struct FTarget
@@ -81,6 +86,18 @@ private:
 
     UPROPERTY()
     TObjectPtr<UMaterialInterface> Surface;
+
+    UPROPERTY()
+    TObjectPtr<UMaterialInterface> AsphaltMaterial;
+    UPROPERTY()
+    TObjectPtr<UMaterialInterface> SteelMaterial;
+    UPROPERTY()
+    TObjectPtr<UMaterialInterface> TimberMaterial;
+    UPROPERTY()
+    TObjectPtr<AStormWorkshop> Workshop;
+    UPROPERTY()
+    TObjectPtr<AStormDressing> Dressing;
+    float DistrictTime = 0.f;
 
     // The actor's instance component list owns the batches for the entire run.
     TMap<uint32, UInstancedStaticMeshComponent*> Batches;

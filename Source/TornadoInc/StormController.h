@@ -109,4 +109,6 @@ private:
     bool bChecking = false;
     FVector ReferencePosition = FVector::ZeroVector;
     int32 ReferenceHits = 0;
+    float ReferenceFold = 0.f;
+    float ReferenceClock = 0.f;
 };

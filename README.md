@@ -2,7 +2,7 @@
 
 Steer a tornado through a world that rebuilds against your last attack. Pull back from a collapsing roof to pick your next route while the clock keeps running.
 
-**P02 · The Crossing.** The second Windows prototype adds a three-minute storm, staged structural damage, a bus evacuation and an adaptive second visit. The images in this README are concept art.
+**P03.1 · The workshop.** This Windows prototype adds a framed repair shop, curling corrugated panels, wet asphalt and windblown trees to The Crossing. The image below is concept art.
 
 ![The Crossing, close pursuit](concepts/the-crossing.png)
 
@@ -17,10 +17,13 @@ Steer a tornado through a world that rebuilds against your last attack. Pull bac
 
 Launch the root `TornadoInc.exe` in a writable copy of the complete package. Enter or Space starts the selected mode. Tab switches modes on the title screen or takes you back there from pause or results.
 
+In this build, the P01 and P02 menu labels identify Wind Test and The Crossing. The checkpoint folder identifies the installed version. Select P02 for the new workshop in P03.1.
+
 Steer with WASD or the arrows. Turn the camera by dragging with the right mouse button. Pull back with the wheel or minus, then zoom in with the wheel or plus. M mutes, Escape pauses or resumes, R retries from pause or results and Q exits from a menu.
 
 Try these routes before the three minutes run out.
 
+- **Workshop.** Follow the double yellow line toward the second shop on the right. Stop alongside its red siding, switch to wide wind with F and watch the steel curl away from the roof. Pull back to see the exposed frame collapse. Panels follow shaped trajectories. They can overlap other objects until physical contacts are added.
 - **Three shops.** Tap F for a wide circulation. Hold Shift while steering slowly along the street. Listen for the roof coming off and hold the wind over the exposed frame. A second collapse within ten seconds increases the reward. Keep going for up to triple points.
 - **Grain elevator.** Follow the support marker east past the shops. Focus the core with F if needed and hold it over each of the three supports. Watch the stress gauge. A quick pass gives the structure time to recover.
 
@@ -43,6 +46,18 @@ $stage = Join-Path $env:TEMP ("WindTest-" + [guid]::NewGuid())
 ```
 
 The build script also runs the test once. Inspect the reported QA profile's screenshots and `Saved/WindTest.txt`. Each test launches the same Shipping build as the player with a disposable user directory. The root launcher uses Windows .NET Framework 4.x and keeps player settings in the checkpoint's `Player/Saved` directory. Keep all package files together and use a writable folder. Shipping excludes the Development trace listener. The game needs no inbound network access or firewall exceptions.
+
+Tests sample TCP and UDP endpoints during packaged play and reject a candidate if they observe game sockets or miss the process. Sampling supplements the Shipping compile guard and can miss short-lived connections. The scripted checks include a repeatable close view of the workshop, a paused fold, overhead inspection and a return to the starting pose.
+
+The four native material assets under `Content/Storm` are included in the repository. To regenerate them after changing the recipes in `StormMaterialsCommandlet.cpp`, build the editor module and run the commandlet from the repository root. This replaces those four graphs, including any manual edits. Generated package identifiers can vary.
+
+```powershell
+$project = (Resolve-Path TornadoInc.uproject).Path
+& "$env:UE_ROOT/Engine/Build/BatchFiles/Build.bat" TornadoIncEditor Win64 Development "-Project=$project" -WaitMutex -NoHotReloadFromIDE -MaxParallelActions=6 -NoUBA
+if ($LASTEXITCODE) { throw 'Editor module build failed' }
+& "$env:UE_ROOT/Engine/Binaries/Win64/UnrealEditor-Cmd.exe" $project -run=StormMaterials -unattended -nosplash -nop4 -stdout -NullRHI -NoSound -notraceserver
+if ($LASTEXITCODE) { throw 'Material generation failed' }
+```
 
 ## Specifications
 

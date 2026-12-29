@@ -232,12 +232,12 @@ void AStormController::FrameStorm(float Dt)
         Zoom = FMath::Lerp(Zoom, ZoomGoal, 1.f - FMath::Exp(-7.f * Dt));
     }
     const FRotator Heading(0, Orbit, 0);
-    const double Distance = FMath::Lerp(2450. + 1650. * Shape, bCrossing ? 16000. : 12000., Zoom);
-    const double Tilt = FMath::Lerp(24., 65., Zoom);
+    const double Distance = FMath::Lerp(2450. + 850. * Shape, bCrossing ? 16000. : 12000., Zoom);
+    const double Tilt = FMath::Lerp(bCrossing ? 21. : 24., 65., Zoom);
     const double Angle = FMath::DegreesToRadians(Tilt);
-    const double Offset = FMath::Lerp(0.21, 0.07, Zoom);
+    const double Offset = FMath::Lerp(bCrossing ? 0.30 - .11 * Shape : 0.21, 0.07, Zoom);
     Eye = Ground + Heading.RotateVector(FVector(-FMath::Cos(Angle), Offset, FMath::Sin(Angle)) * Distance);
-    ViewAngles = FRotator(-Tilt + FMath::Lerp(9., 3., Zoom), Orbit, 0);
+    ViewAngles = FRotator(-Tilt + FMath::Lerp(bCrossing ? 11. : 9., 3., Zoom), Orbit, 0);
     Street->UpdateOcclusion(Eye, Ground);
     Evacuation->UpdateOcclusion(Eye, Ground);
     Vortex->Animate(Ground, RadiusCm(), AnimationTime, Eye);
