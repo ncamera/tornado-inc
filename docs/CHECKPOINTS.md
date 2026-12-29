@@ -2,6 +2,8 @@
 
 The owner approved continuous live zoom and playable snapshots throughout development. Players can keep playing older versions while work continues. The sequence and checks below are proposed for [Tornado Inc](../GAME_DESIGN.md). The [P01 Windows checkpoint](../openspec/changes/archive/2026-12-28-build-first-playable/evidence.md) and [P02 The Crossing](../openspec/changes/archive/2026-12-28-add-crossing-storm/evidence.md) have passed their packaged checks. Later stages remain in development.
 
+The intermediate [P03.1 workshop build](../openspec/changes/archive/2026-12-28-detail-crossing-workshop/evidence.md) adds a framed shop and wet-weather surfaces. P03 still needs material sound, accessible feedback, more detailed behavior and physics verification.
+
 ## What to play and what to prove
 
 Each milestone retains earlier capabilities. Deliver smaller improvements between milestones when they change how a player steers, chooses a route or reads the consequences. Give each build a unique ID, such as `P02.1`. A partial build lists its limits and leaves the remaining milestone checks open.

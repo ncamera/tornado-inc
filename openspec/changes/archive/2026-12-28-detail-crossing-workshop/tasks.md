@@ -10,4 +10,4 @@
 
 - [x] 2.1 Extend the offline packaged checks, including pause and camera continuity, and rerun both existing challenges.
 - [x] 2.2 Review the full diff, address findings and validate the change against the tested revision.
-- [ ] 2.3 Deliver the verified intermediate build, report paths and preserve earlier versions.
+- [x] 2.3 Deliver the verified intermediate build, report paths and preserve earlier versions.
