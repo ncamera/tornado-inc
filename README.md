@@ -2,7 +2,7 @@
 
 Steer a tornado through a world that rebuilds against your last attack. Pull back from a collapsing roof to pick your next route while the clock keeps running.
 
-**P03.7 · Main Street.** Tear a hole in a shop roof and pull back to see the exposed beams. Come back for the frame or carry the storm down the block to keep a chain going. The image below is concept art.
+**P03.8 · The last turnoff.** Strike opposite sides of Main Street and follow the evacuation bus. The people under the funnel can run for cover while a driver waits out the gust. The image below is concept art.
 
 ![The Crossing, close pursuit](concepts/the-crossing.png)
 
@@ -30,7 +30,8 @@ Try these routes before the three minutes run out.
 - **Workshop.** Follow the double yellow line toward the second shop on the right. Stop alongside its red siding, switch to wide wind with F and watch the steel curl away from the roof. Steer toward the curb while the sheets are airborne, then zoom out to watch the exposed frame collapse. Try a second run from a different angle. The 24 sheets and seven trusses can collide with each other, the road and standing storefronts. Impacts produce sounds and captions without extra points.
 - **Three shops.** Tap F for a wide circulation. Hold Shift while steering slowly along the street. Listen for the roof coming off and hold the wind over the exposed frame. A second collapse within ten seconds increases the reward. Keep going for up to triple points.
 - **Grain elevator.** Follow the support marker east past the shops. Focus the core with F if needed and hold it over each of the three supports. Watch the stress gauge. A quick pass gives the structure time to recover.
-- **Evacuation.** Stay near the starting point in focused mode to watch the first pickup. On retry, travel down the center line in focused mode. Beyond the big junction, turn right into an eastern storefront and hold there until its frame falls. Move clear and zoom out. Watch the driver turn onto the longer southern route.
+- **The last turnoff.** Leave the wind focused and travel down the double yellow line. After the central junction, turn toward the second shop on the right and hold until the frame fails. Return along the center line, tear down the red workshop and then back away from the bus. Watch people head for cover while the driver brakes. Pull up to see the bypass. Retry with the second shop on the left beyond the junction and compare the shorter route.
+- **Read the road.** The evacuation panel shows the direct lane and distance to the fork. In aerial view, dashes preview the route. A cross marks a closure and brackets track the coach. After the driver commits, the route turns solid and the distance counts down to the final stop. Look for the roof symbol and turn lamps as the bus passes the junction.
 
 A dangerous gust can stop the bus until the road clears. At a threatened stop, people on foot run to the green entrance on their sidewalk. A closure ahead after the last turnoff strands passengers. The evacuation tally is separate from the destruction score.
 
@@ -60,7 +61,7 @@ For a local silent gameplay recording, set `FFMPEG` to the path of a Windows FFm
 ./Tools/Record-StormFootage.ps1 -Package "$stage/Windows" -FFmpeg $env:FFMPEG
 ```
 
-The 12-second replay steps the physical world at 60 Hz and records every other frame with the HUD visible. For timing comparisons, use the separate real-time physics runs.
+The 12-second replay steps the physical world at 60 Hz and records every other frame with the HUD visible. For the two full journeys, append `-Route Direct` or `-Route Detour`. Each film runs 84 seconds at 1280×720 and writes 2,520 PNG files before encoding. Choose a drive with space for several GB using `-Profiles`. Append `-Preview` to exercise the same controls in muted, high-contrast, reduced-motion mode without writing images. For timing comparisons, use the separate real-time physics runs.
 
 The build script also runs the test once. Inspect the reported QA profile's screenshots and `Saved/WindTest.txt`. Each test launches the same Shipping build as the player with a disposable user directory. The root launcher uses Windows .NET Framework 4.x and keeps player settings in the checkpoint's `Player/Saved` directory. Keep all package files together and use a writable folder. Shipping excludes the Development trace listener. The game needs no inbound network access or firewall exceptions.
 

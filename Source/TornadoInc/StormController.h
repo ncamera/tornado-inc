@@ -5,6 +5,8 @@
 #include "GameFramework/PlayerController.h"
 #include "StormMixer.h"
 #include "StormRoofLoad.h"
+#include "StormRescue.h"
+#include "StormJourneyFilm.h"
 #include "StormController.generated.h"
 
 class AStormStreet;
@@ -71,6 +73,8 @@ public:
     int32 ActiveRegion = INDEX_NONE;
     FStormRoofLoad RoofDisplay;
     FString BusStatus;
+    FStormRouteGuide RouteGuide;
+    float GuideOpacity = 0.f;
     FVector SupportTarget = FVector::ZeroVector;
     FVector GetStormGround() const { return Ground; }
     float GetStormYaw() const { return Orbit; }
@@ -136,6 +140,11 @@ private:
     void RunPhysicsChecks(float Dt);
     void RecordFootage(float Dt);
     bool bFilming = false;
+    FStormJourneyFilm JourneyFilm;
+    void RecordJourney(float Dt);
+    bool bRouteFilm = false;
+    bool bRoutePreview = false;
+    bool bRouteDetour = false;
     struct FFilm
     {
         int32 Warmup = 0;

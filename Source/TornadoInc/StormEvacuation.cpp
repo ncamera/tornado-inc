@@ -106,11 +106,24 @@ void AStormEvacuation::BuildStops()
     Part(Shelter, {408, 0, 392}, {405, 117, 14}, Ivory);
     Part(Shelter, {408, 0, 392}, {117, 405, 14}, Ivory);
 
+    // Two striped rails face the driver. A broad cap repeats the pattern
+    // overhead so the closure is still legible as the camera pulls back.
     Blockade = Pivot(RootComponent, FVector(1220, 470, 0));
     for (int32 I : {-1, 1})
-        Part(Blockade, {0, I * 170., 90}, {24, 24, 180}, Black);
-    for (int32 I = -3; I <= 3; ++I)
-        Part(Blockade, {0, I * 65., 130}, {34, 65, 63}, I % 2 ? Red : Ivory);
+    {
+        Part(Blockade, {0, I * 240., 9}, {126, 64, 18}, Black);
+        Part(Blockade, {0, I * 240., 99}, {24, 24, 172}, Steel);
+        Part(Blockade, {0, I * 240., 207}, {37, 37, 27}, Black);
+        Part(Blockade, {0, I * 240., 229}, {32, 32, 20}, 0xffac1c);
+    }
+    Part(Blockade, {0, 0, 166}, {102, 610, 53}, Black);
+    for (int32 I = -4; I <= 4; ++I)
+    {
+        const uint32 Finish = I % 2 ? Ivory : Red;
+        Part(Blockade, {0, I * 66., 195}, {92, 66, 6}, Finish);
+        Part(Blockade, {-53, I * 66., 166}, {5, 66, 43}, Finish);
+        Part(Blockade, {-22, I * 66., 80}, {20, 66, 33}, Finish);
+    }
 }
 
 void AStormEvacuation::ResetTrip(bool bEnabled, bool bEarlyWarning)
@@ -121,7 +134,7 @@ void AStormEvacuation::ResetTrip(bool bEnabled, bool bEarlyWarning)
     SetActorHiddenInGame(!bEnabled);
     Shelter->SetVisibility(bEnabled, true);
     Blockade->SetVisibility(false, true);
-    Bus->Present(Trip.Coach, Trip.Elapsed, Passengers, bEnabled);
+    Bus->Present(Trip.Coach, Trip.Elapsed, Passengers, bEnabled, FVector::ZeroVector, false);
     Crowd->Present(Trip.People, Trip.Elapsed, bEnabled);
 }
 
@@ -137,7 +150,12 @@ void AStormEvacuation::Step(float Dt, const FStormHazards& Hazards)
     }
 }
 
-void AStormEvacuation::UpdateOcclusion(const FVector& Eye, const FVector& Ground)
+bool AStormEvacuation::IsBusVisible() const { return Bus && !Bus->IsHidden(); }
+int32 AStormEvacuation::GetTurnSignal() const { return IsBusVisible() ? Bus->GetTurnSignal() : 0; }
+bool AStormEvacuation::IsTurnLampLit() const { return IsBusVisible() && Bus->IsTurnLampLit(); }
+bool AStormEvacuation::HasWheelSpray() const { return IsBusVisible() && Bus->HasWheelSpray(); }
+
+void AStormEvacuation::UpdateOcclusion(const FVector& Eye, const FVector& Ground, bool bReducedMotion)
 {
     if (!bActive) return;
     const FTransform Pose(FRotator(0, Trip.Coach.Yaw, 0), Trip.Coach.Position);
@@ -145,7 +163,7 @@ void AStormEvacuation::UpdateOcclusion(const FVector& Eye, const FVector& Ground
     const FVector To = Pose.InverseTransformPosition(Ground);
     const FBox CoachBounds(FVector(-505, -159, -10), FVector(505, 159, 320));
     const bool bHide = FMath::LineBoxIntersection(CoachBounds, From, To, To - From);
-    Bus->Present(Trip.Coach, Trip.Elapsed, Passengers, !bHide);
+    Bus->Present(Trip.Coach, Trip.Elapsed, Passengers, !bHide, Eye, bReducedMotion);
     Crowd->Present(Trip.People, Trip.Elapsed, true);
 
     for (auto* Entry : Cellars)
@@ -161,7 +179,7 @@ void AStormEvacuation::UpdateOcclusion(const FVector& Eye, const FVector& Ground
     if (Shelter->IsVisible() != bShow) Shelter->SetVisibility(bShow, true);
 
     const FVector Center(Trip.BarrierX, 470, 0);
-    const FBox Barrier(Center + FVector(-40, -250, -10), Center + FVector(40, 250, 200));
+    const FBox Barrier(Center + FVector(-65, -310, -10), Center + FVector(65, 310, 245));
     const bool bShowBarrier = Trip.BarrierX > 0 && !FMath::LineBoxIntersection(Barrier, Eye, Ground, Ground - Eye);
     if (bShowBarrier) Blockade->SetWorldLocation(Center);
     if (Blockade->IsVisible() != bShowBarrier) Blockade->SetVisibility(bShowBarrier, true);

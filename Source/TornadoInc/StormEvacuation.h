@@ -19,7 +19,11 @@ public:
     AStormEvacuation();
     void ResetTrip(bool bEnabled, bool bEarlyWarning);
     void Step(float Dt, const FStormHazards& Hazards);
-    void UpdateOcclusion(const FVector& Eye, const FVector& Ground);
+    void UpdateOcclusion(const FVector& Eye, const FVector& Ground, bool bReducedMotion = false);
+    bool IsBusVisible() const;
+    int32 GetTurnSignal() const;
+    bool IsTurnLampLit() const;
+    bool HasWheelSpray() const;
     int32 GetSheltered() const { return Sheltered; }
     int32 GetPassengers() const { return Passengers; }
     int32 GetWaiting() const { return bActive ? StormRoad::Population - Passengers - Sheltered : 0; }

@@ -48,6 +48,9 @@ void AStormController::BeginPlay()
     bFilming = bChecking && FParse::Param(FCommandLine::Get(), TEXT("StormFootage"));
     if (bFilming)
     {
+        bRouteDetour = FParse::Param(FCommandLine::Get(), TEXT("StormDetour"));
+        bRouteFilm = bRouteDetour || FParse::Param(FCommandLine::Get(), TEXT("StormDirect"));
+        bRoutePreview = bRouteFilm && FParse::Param(FCommandLine::Get(), TEXT("StormPreview"));
         FApp::SetFixedDeltaTime(1. / 60.);
         FApp::SetUseFixedTimeStep(true);
     }
@@ -97,7 +100,8 @@ void AStormController::PlayerTick(float DeltaSeconds)
     if (!Street || !Vortex) return;
     if (bFilming)
     {
-        RecordFootage(DeltaSeconds);
+        if (bRouteFilm) RecordJourney(DeltaSeconds);
+        else RecordFootage(DeltaSeconds);
         return;
     }
     if (bPhysicsCheck)
@@ -290,7 +294,9 @@ void AStormController::FrameStorm(float Dt)
     Street->UpdateOcclusion(Eye, Ground);
     Street->GetWorkshop()->GetDebris()->Drive(Ground, RadiusCm(), PeakWind() / 84.f,
         bSuspended || bFinished || bReady);
-    Evacuation->UpdateOcclusion(Eye, Ground);
+    Evacuation->UpdateOcclusion(Eye, Ground, bReducedMotion);
+    GuideOpacity = bCrossing ? FMath::SmoothStep(.45f, .72f, Zoom) : 0.f;
+    if (bCrossing) Evacuation->GetTrip().ReadRoute(RouteGuide, GuideOpacity > 0.f);
     Vortex->Animate(Ground, RadiusCm(), VisualTime, Eye, MotionBlend);
 }
 

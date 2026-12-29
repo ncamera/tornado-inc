@@ -409,6 +409,100 @@ namespace StormInstruments
             }
         }
 
+        bool TripComplete() const
+        {
+            return Run.RouteGuide.bAtTerminus && Run.Sheltered == StormRoad::Population;
+        }
+
+        void AerialRoute() const
+        {
+            if (Run.GuideOpacity <= 0.f || TripComplete()) return;
+            const auto& Guide = Run.RouteGuide;
+            const float Fade = Run.GuideOpacity;
+            const auto Project = [&](const FVector& World, FVector2D& Point)
+            {
+                FVector2D Pixel;
+                if (!Run.ProjectWorldLocationToScreen(World, Pixel, true)) return false;
+                Point = Pixel / Scale;
+                return Point.X > 26.f && Point.X < W - 26.f && Point.Y > 185.f && Point.Y < H - 168.f;
+            };
+            const auto Stroke = [&](const FVector2D& A, const FVector2D& B, float Weight, FLinearColor Color)
+            {
+                Line(A.X, A.Y, B.X, B.Y, Weight + 3.f, Ink.CopyWithNewOpacity(.85f * Fade));
+                Line(A.X, A.Y, B.X, B.Y, Weight, Color.CopyWithNewOpacity(Fade));
+            };
+            FVector2D A, B;
+            // Finish the outline before the center stroke. Otherwise each new
+            // segment punches a small dark gap into the committed route.
+            TArray<TPair<FVector2D, FVector2D>, TInlineAllocator<96>> Lines;
+            bool bPrevious = false;
+            for (const FVector& Station : Guide.Path)
+            {
+                const bool bOnScreen = Project(Station, B);
+                if (bPrevious && bOnScreen) Lines.Emplace(A, Guide.IsPreview() ? A + (B - A) * .52 : B);
+                if (bOnScreen) A = B;
+                bPrevious = bOnScreen;
+            }
+            const float Weight = Run.bHighContrast ? 3.f : 2.f;
+            for (const auto& Segment : Lines)
+                Line(Segment.Key.X, Segment.Key.Y, Segment.Value.X, Segment.Value.Y,
+                    Weight + 3.f, Ink.CopyWithNewOpacity(.85f * Fade));
+            for (const auto& Segment : Lines)
+                Line(Segment.Key.X, Segment.Key.Y, Segment.Value.X, Segment.Value.Y,
+                    Weight, (Guide.IsPreview() ? Mist : Amber).CopyWithNewOpacity(Fade));
+            if (Guide.Barrier.X > 0. && Project(Guide.Barrier, A))
+            {
+                Stroke(A - FVector2D(9, 9), A + FVector2D(9, 9), 4.f, Amber);
+                Stroke(A - FVector2D(9, -9), A + FVector2D(9, -9), 4.f, Amber);
+            }
+            if (Project(Guide.Coach, A))
+            {
+                // Leave the roof insignia visible between the four corner brackets.
+                const double R = FMath::Lerp(33., 19., double(Fade));
+                for (double X : {-1., 1.})
+                    for (double Y : {-1., 1.})
+                    {
+                        const FVector2D Corner = A + FVector2D(R * X, R * Y);
+                        Stroke(Corner, Corner - FVector2D(8. * X, 0.), 2.5f, White);
+                        Stroke(Corner, Corner - FVector2D(0., 8. * Y), 2.5f, White);
+                    }
+            }
+        }
+
+        void EvacuationPanel() const
+        {
+            const float X = W - 233.f;
+            const auto& Guide = Run.RouteGuide;
+            const bool bClosed = Guide.Lane == EStormLane::Closed || Guide.Lane == EStormLane::Blocked;
+            const bool bTurn = Guide.Lane == EStormLane::Bypass;
+            Label(X, 36.f, Run.bMuted ? TEXT("EVACUATION    /    MUTED") : TEXT("EVACUATION"), 15.f, Amber);
+            Label(X, 68.f, FString::Printf(TEXT("%d on foot    %d aboard    %d sheltered"),
+                  Run.Waiting, Run.Passengers, Run.Sheltered), 16.f, White, true, false, 395.f);
+            Label(X, 99.f, Run.BusStatus, 15.f, White, true, false, 390.f);
+            if (TripComplete()) return;
+
+            const float Left = X - 185.f;
+            const FLinearColor Tint = bClosed || bTurn ? Amber : Mist;
+            const float Y = 134.f;
+            if (bClosed)
+            {
+                Line(Left + 5, Y - 8, Left + 21, Y + 8, 4, Tint);
+                Line(Left + 5, Y + 8, Left + 21, Y - 8, 4, Tint);
+            }
+            else
+            {
+                if (bTurn)
+                {
+                    Line(Left, Y - 6, Left + 9, Y - 6, 3, Tint);
+                    Line(Left + 9, Y - 6, Left + 9, Y + 5, 3, Tint);
+                }
+                const float End = bTurn ? Y + 5 : Y;
+                Line(Left + (bTurn ? 9 : 0), End, Left + 29, End, 3, Tint);
+                for (float D : {-6.f, 6.f}) Line(Left + 22, End + D, Left + 29, End, 3, Tint);
+            }
+            Label(X + 19.f, Y, Guide.Label(), 15.f, Tint, true, false, 327.f);
+        }
+
         void CrossingInstruments() const
         {
             SupportMarker();
@@ -422,11 +516,7 @@ namespace StormInstruments
                 Label(42.f, 111.f, Defense() + TEXT("   /   ") + Upgrade(), 14.f, White, false, false, 387.f);
             }
 
-            const float BusX = W - 233.f;
-            Label(BusX, 38.f, Run.bMuted ? TEXT("EVACUATION    /    MUTED") : TEXT("EVACUATION"), 15.f, Amber);
-            Label(BusX, 72.f, FString::Printf(TEXT("%d on foot    %d aboard    %d sheltered"),
-                  Run.Waiting, Run.Passengers, Run.Sheltered), 16.f, White, true, false, 395.f);
-            Label(BusX, 105.f, Run.BusStatus, 15.f, Mist);
+            EvacuationPanel();
 
             const float Mid = W * 0.5f;
             const float Shape = FMath::Clamp(Run.Shape, 0.f, 1.f);
@@ -488,7 +578,7 @@ namespace StormInstruments
                 Rect(X, Y, Width, Height, Ink.CopyWithNewOpacity(Opacity));
             };
             Panel(22.f, 12.f, Run.bCrossing ? 425.f : 186.f, Run.bSecondVisit ? 122.f : 91.f);
-            if (Run.bCrossing) Panel(W - 445.f, 12.f, 424.f, 116.f);
+            if (Run.bCrossing) Panel(W - 445.f, 12.f, 424.f, TripComplete() ? 108.f : 145.f);
             else if (Run.bMuted) Panel(W - 162.f, 19.f, 136.f, 50.f);
             if (!Run.bHighContrast) return;
             Panel(Mid - 124.f, 8.f, 248.f, 78.f);
@@ -511,6 +601,7 @@ namespace StormInstruments
                 Rect(0.f, 4.f * I, W, 4.f, Shade);
                 Rect(0.f, H - 6.f * (I + 1), W, 6.f, Shade);
             }
+            if (Run.bCrossing) AerialRoute();
             InstrumentShading();
             Timer();
             Captions(W * .5f, 114.f);

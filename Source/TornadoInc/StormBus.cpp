@@ -3,13 +3,16 @@
 
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
+#include "Engine/Texture2D.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "ProceduralMeshComponent.h"
 
 namespace StormFleet
 {
     constexpr uint32 Yellow = 0xffb516, Rubber = 0x191e22, Steel = 0x9caaac, Cream = 0xe7e4d2;
     constexpr uint32 Glass = 0x344b57, Sky = 0x698189, Tail = 0x802119, Red = 0xff3421;
     constexpr uint32 Amber = 0xff9810, Lamp = 0xfff5ca, Seat = 0x192b35, Signal = 0xffb42a;
+    constexpr uint32 Rescue = 0x055b52, Reflector = 0xffae12;
     constexpr double Radius = 49., HalfDoor = 45.;
     constexpr int32 Cube = 0, Drum = 1, Globe = 2;
 
@@ -41,8 +44,9 @@ namespace StormFleet
             {
                 const bool bMetal = RGB == Yellow || RGB == Cream || RGB == Steel || RGB == Glass;
                 Finish = UMaterialInstanceDynamic::Create(bMetal && Enamel ? Enamel : Basic, Mount->GetOwner());
-                Finish->SetVectorParameterValue(TEXT("Color"),
-                    FLinearColor::FromSRGBColor(FColor(uint8(RGB >> 16), uint8(RGB >> 8), uint8(RGB))));
+                FLinearColor Tint = FLinearColor::FromSRGBColor(FColor(uint8(RGB >> 16), uint8(RGB >> 8), uint8(RGB)));
+                if (RGB == Reflector) Tint *= 4.f;
+                Finish->SetVectorParameterValue(TEXT("Color"), Tint);
             }
             Mesh = NewObject<UInstancedStaticMeshComponent>(Mount->GetOwner());
             Mount->GetOwner()->AddInstanceComponent(Mesh);
@@ -150,6 +154,17 @@ void AStormBus::BeginPlay()
     }
     for (double Y : {-86., -69., 69., 86.})
         Rig.Add({-72, Y, 302}, {714, 4, 3}, Cream);
+    // Repeat the shelter emblem between the two roof hatches. A forward
+    // chevron on the cab end makes its heading clear from directly above.
+    Rig.Add({-95, 0, 305}, {240, 211, 3}, Rescue);
+    Rig.Add({-95, 0, 307}, {56, 172, 2}, Lamp);
+    for (double S : {-1., 1.})
+    {
+        Rig.Add({-95. + S * 57., 0, 307}, {58, 56, 2}, Lamp);
+        Rig.Add({213, S * 40, 305}, {108, 28, 3}, Rescue, Cube, {0, -S * 55, 0});
+        for (double X : {-400., 252.})
+            Rig.Add({X, S * 89., 305}, {98, 28, 4}, Rubber);
+    }
 
     // Engine hood, radiator and split front glass.
     Rig.Add({377, 0, 128}, {143, 198, 77}, Yellow);
@@ -165,7 +180,7 @@ void AStormBus::BeginPlay()
     {
         Rig.Add({363, S * 108, 120}, {169, 33, 32}, Yellow);
         Rig.Add({416, S * 108, 88}, {62, 33, 34}, Yellow);
-        Rig.Add({450, S * 92, 116}, {6, 43, 23}, Rubber);
+        Rig.Add({450, S * 92, 124}, {6, 43, 40}, Rubber);
         Rig.Add({454, S * 92, 116}, {5, 34, 17}, Lamp);
         Rig.Add({307, S * 58, 190}, {4, 91, 4}, Rubber, Cube, {0, 0, S * 14});
         Rig.Add({306, S * 57, 246}, {3, 97, 9}, Sky);
@@ -182,7 +197,7 @@ void AStormBus::BeginPlay()
     {
         Rig.Add({-447, S * 81, 208}, {7, 64, 84}, Glass);
         Rig.Add({-452, S * 81, 231}, {3, 54, 6}, Sky);
-        Rig.Add({-454, S * 97, 115}, {8, 28, 57}, Rubber);
+        Rig.Add({-454, S * 97, 121}, {8, 28, 69}, Rubber);
         Rig.Add({-459, S * 97, 126}, {4, 22, 23}, Tail);
         Rig.Add({-459, S * 97, 102}, {4, 22, 11}, Cream);
         Rig.Add({-462, S * 97, 126}, {4, 22, 23}, Red);
@@ -201,6 +216,18 @@ void AStormBus::BeginPlay()
     for (int32 Side = 0; Side < 2; ++Side)
     {
         const double S = Side ? 1. : -1.;
+        // Isolate each side's lamp batch so a pulse never changes the
+        // fixed clearance lights, stop lamps or stop-service warnings.
+        Rig.On(Body);
+        for (double X : {-400., 252.})
+        {
+            Rig.Add({X, S * 89., 309}, {87, 21, 5}, Reflector);
+            Rig.Add({X, S * 125., 272}, {29, 7, 13}, Reflector);
+        }
+        Rig.Add({-460, S * 97., 148}, {6, 21, 12}, Reflector);
+        Rig.Add({454, S * 92., 137}, {6, 23, 10}, Reflector);
+        Indicators[Side] = Rig.Batch(Reflector, Cube);
+        Indicators[Side]->SetVisibility(false);
         Doors[Side] = Pivot(Body, StormRoad::Door + FVector(S * HalfDoor, -4, 0));
         Rig.On(Doors[Side]);
         Rig.Add({-S * 22.5, 0, 144}, {45, 7, 221}, Rubber);
@@ -224,6 +251,7 @@ void AStormBus::BeginPlay()
             }
         }
     }
+    BuildSpray();
 }
 
 void AStormBus::SetOccupancy(int32 Count)
@@ -240,14 +268,109 @@ void AStormBus::SetOccupancy(int32 Count)
     }
 }
 
-void AStormBus::Present(const FStormCoach& Coach, double Time, int32 Passengers, bool bVisible)
+void AStormBus::BuildSpray()
+{
+    // Soft, noisy droplets in one translucent draw for both rear tires.
+    constexpr int32 Size = 64;
+    TArray<FColor> Pixels;
+    Pixels.Reserve(Size * Size);
+    for (int32 Y = 0; Y < Size; ++Y)
+    {
+        for (int32 X = 0; X < Size; ++X)
+        {
+            const float U = (X + .5f) * (2.f / Size) - 1.f;
+            const float V = (Y + .5f) * (2.f / Size) - 1.f;
+            const float Mask = FMath::Max(0.f, 1.f - U * U - V * V);
+            const float Grain = FMath::PerlinNoise2D(FVector2D(U * 5., V * 12.));
+            Pixels.Emplace(210, 222, 227, uint8(Mask * Mask * (49.f + 41.f * Grain)));
+        }
+    }
+    const TConstArrayView64<uint8> Bytes(reinterpret_cast<const uint8*>(Pixels.GetData()), Pixels.Num() * sizeof(FColor));
+    auto* Texture = UTexture2D::CreateTransient(Size, Size, PF_B8G8R8A8, NAME_None, Bytes);
+    Texture->SRGB = true;
+    Texture->UpdateResource();
+    auto* Base = LoadObject<UMaterialInterface>(nullptr, TEXT("/Engine/EngineMaterials/Widget3DPassThrough_Translucent"));
+    auto* Mist = UMaterialInstanceDynamic::Create(Base, this);
+    Mist->SetTextureParameterValue(TEXT("SlateUI"), Texture);
+    Mist->SetVectorParameterValue(TEXT("BackColor"), FLinearColor::Transparent);
+    Mist->SetVectorParameterValue(TEXT("TintColorAndOpacity"), FLinearColor::White);
+    Mist->SetScalarParameterValue(TEXT("OpacityFromTexture"), 1.f);
+    Spray = NewObject<UProceduralMeshComponent>(this);
+    AddInstanceComponent(Spray);
+    Spray->SetupAttachment(RootComponent);
+    Spray->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+    Spray->SetGenerateOverlapEvents(false);
+    Spray->SetCanEverAffectNavigation(false);
+    Spray->SetCastShadow(false);
+    Spray->SetMaterial(0, Mist);
+    Spray->SetVisibility(false);
+    Spray->RegisterComponent();
+}
+
+void AStormBus::UpdateSpray(const FStormCoach& Coach, double Time, const FVector& Eye)
+{
+    const FVector View = GetActorTransform().InverseTransformPosition(Eye).GetSafeNormal();
+    const FVector Right = FVector::CrossProduct(View, FVector::UpVector).GetSafeNormal(UE_SMALL_NUMBER, FVector::RightVector);
+    const FVector Up = FVector::CrossProduct(Right, View);
+    const double Strength = FMath::SmoothStep(75., 480., double(Coach.Speed));
+    MistVertices.Reset();
+    for (int32 I = 0; I < 20; ++I)
+    {
+        const double S = I % 2 ? 1. : -1.;
+        const double Age = FMath::Frac(Time * (1.24 + .07 * (I % 3)) + I * .618034);
+        const double Size = Strength * FMath::Sin(UE_DOUBLE_PI * Age);
+        const FVector Center(-314. - Age * Coach.Speed * .74, S * (116. + Age * (56. + (I % 5) * 11.)),
+            9. + Size * (21. + (I % 4) * 7.));
+        const FVector Along = Right * ((59. + 58. * Age) * Size);
+        const FVector Across = Up * ((19. + Age * 37.) * Size);
+        MistVertices.Add(Center - Along + Across);
+        MistVertices.Add(Center - Along - Across);
+        MistVertices.Add(Center + Along - Across);
+        MistVertices.Add(Center + Along + Across);
+    }
+    if (!Spray->GetNumSections())
+    {
+        TArray<int32> Faces;
+        TArray<FVector2D> UVs;
+        for (int32 I = 0; I < MistVertices.Num(); I += 4)
+        {
+            Faces.Append({I, I + 1, I + 2, I, I + 2, I + 3});
+            UVs.Append({FVector2D(0, 0), FVector2D(0, 1), FVector2D(1, 1), FVector2D(1, 0)});
+        }
+        Spray->CreateMeshSection(0, MistVertices, Faces, {}, UVs, {}, {}, false);
+    }
+    else Spray->UpdateMeshSection(0, MistVertices, {}, {}, {}, {});
+}
+
+bool AStormBus::IsTurnLampLit() const
+{
+    return !IsHidden() && TurnSignal && Indicators[TurnSignal > 0 ? 1 : 0]->IsVisible();
+}
+
+bool AStormBus::HasWheelSpray() const
+{
+    return !IsHidden() && Spray && Spray->IsVisible() && Spray->GetNumSections() > 0;
+}
+
+void AStormBus::Present(const FStormCoach& Coach, double Time, int32 Passengers, bool bVisible,
+                        const FVector& Eye, bool bReducedMotion)
 {
     if (IsHidden() == bVisible) SetActorHiddenInGame(!bVisible);
+    TurnSignal = 0;
     if (!Body || !bVisible) return;
     SetActorLocationAndRotation(Coach.Position, FRotator(0, Coach.Yaw, 0));
     SetOccupancy(FMath::Clamp(Passengers, 0, StormRoad::Population));
     Brakes->SetVisibility(Coach.bBraking || Coach.bWindHold || Coach.bBlocked);
-    Warning->SetVisibility(Coach.Open > .01f || Coach.bWindHold || Coach.bBlocked);
+    const bool bWarning = Coach.Open > .01f || Coach.bWindHold || Coach.bBlocked;
+    Warning->SetVisibility(bWarning);
+    if (!bWarning && FMath::Abs(Coach.Steering) > 3.f)
+        TurnSignal = Coach.Steering > 0.f ? 1 : -1;
+    const bool bPulse = bReducedMotion || FMath::Frac(Time * 1.25) < .60;
+    Indicators[0]->SetVisibility(TurnSignal < 0 && bPulse);
+    Indicators[1]->SetVisibility(TurnSignal > 0 && bPulse);
+    const bool bMist = !bReducedMotion && Coach.Speed > 75.f;
+    if (bMist) UpdateSpray(Coach, Time, Eye);
+    Spray->SetVisibility(bMist);
 
     const double Motion = FMath::Clamp(Coach.Speed / 480., 0., 1.);
     const double Lift = .55 * Motion * FMath::Sin(Coach.Distance * .016) + .08 * FMath::Sin(Time * 8.);

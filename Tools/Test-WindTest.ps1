@@ -13,7 +13,7 @@ if (!(Test-Path -LiteralPath "$binaries/TornadoInc-Win64-Shipping.exe" -PathType
     (Test-Path -LiteralPath "$binaries/TornadoInc.exe")) {
     throw 'Refusing to launch an unverified or Development package. Rebuild as Shipping.'
 }
-if ($exe.VersionInfo.ProductName -cne 'Tornado Inc QA v4') {
+if ($exe.VersionInfo.ProductName -cne 'Tornado Inc QA v5') {
     throw 'This package needs a different version of the QA launcher. Use the test script from its own revision.'
 }
 $profilePath = Join-Path ([IO.Path]::GetFullPath($Profiles)) ([guid]::NewGuid().ToString('N'))
@@ -70,9 +70,9 @@ $expected = @('street and ready state', 'enter, forward and wheel input',
               'feedback retry', 'stable stance view', 'caption clock freeze', 'comfort damage parity',
               'comfort return', 'paired caption and credit', 'relieved support')
 if ($Audio) { $expected += 'live audio pause','live stereo stream','live audio retry' }
-$expected += 'safe journeys','opposite frontage','southern bypass','late road closure','gust recovery',
+$expected += 'safe journeys','opposite frontage','southern bypass','fork preview','empty coach detour','simultaneous warnings','committed lane closed','late road closure','gust recovery',
              'threatened stop','boarding interruption','arrival door wind','boarding in district','evacuation pause',
-             'evacuation zoom','cellar arrivals','district bypass','evacuation reset'
+             'evacuation zoom','cellar arrivals','live closure warning','turn and motion comfort','bypass guide','district bypass','guide reset','evacuation reset'
 $expected += 'fastener cadence and credit','fastener reinforcement','glancing local pressure','load relief and silence','paired clip warning'
 foreach ($end in 'West','East') {
     $expected += 'muted clip flex','loaded clip pause','directional tear','clip zoom and credit'
@@ -86,7 +86,7 @@ if (($actual -join '|') -cne ($expected -join '|')) { throw "Unexpected checks $
 $frames = 'Ready','Pursuit','MainStreet','Oblique','Aerial','Paused','Results','Impact','GoalMet','Obstruction','Pole',
           'Crossing','Roof','Sweep','Upgrade','Supports','Loss','Cutaway','Intact','Hinge','Hold','Tear','Rafters','Overhead','Debris',
           'Restored','Close','CloseLift','CloseTear','Comfort','CaptionLift','CaptionPause','ComfortAerial','CaptionReward'
-$frames += 'Boarding','BusClose','RunToCover','ShelterRoute','Bypass'
+$frames += 'Boarding','BusClose','RunToCover','ForkWarning','ShelterRoute','Bypass'
 $frames += 'WestClips','WestHinge','WestPeel','EastClips','EastHinge','EastPeel'
 foreach ($shop in 'ShopLow','ShopTall') {
     foreach ($view in 'Intact','Lift','Open','Fold','Rubble') { $frames += "$shop$view" }

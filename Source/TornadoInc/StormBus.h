@@ -6,6 +6,7 @@
 
 struct FStormCoach;
 class UInstancedStaticMeshComponent;
+class UProceduralMeshComponent;
 
 UCLASS()
 class TORNADOINC_API AStormBus : public AActor
@@ -14,7 +15,11 @@ class TORNADOINC_API AStormBus : public AActor
 
 public:
     AStormBus();
-    void Present(const FStormCoach& Coach, double Time, int32 Passengers, bool bVisible);
+    void Present(const FStormCoach& Coach, double Time, int32 Passengers, bool bVisible,
+                 const FVector& Eye, bool bReducedMotion);
+    int32 GetTurnSignal() const { return TurnSignal; }
+    bool IsTurnLampLit() const;
+    bool HasWheelSpray() const;
 
 protected:
     virtual void BeginPlay() override;
@@ -26,9 +31,15 @@ private:
     USceneComponent* Doors[2] = {};
     UInstancedStaticMeshComponent* Brakes = nullptr;
     UInstancedStaticMeshComponent* Warning = nullptr;
+    UInstancedStaticMeshComponent* Indicators[2] = {};
     UInstancedStaticMeshComponent* Riders = nullptr;
     int32 Occupied = 0;
+    int32 TurnSignal = 0;
+    UProceduralMeshComponent* Spray = nullptr;
+    TArray<FVector> MistVertices;
 
     USceneComponent* Pivot(USceneComponent* Parent, FVector Offset);
     void SetOccupancy(int32 Count);
+    void BuildSpray();
+    void UpdateSpray(const FStormCoach& Coach, double Time, const FVector& Eye);
 };

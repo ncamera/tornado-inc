@@ -299,17 +299,59 @@ void FStormRescue::MovePeople(float Dt, const FStormHazards& Hazards)
 
 FString FStormRescue::GetStatus() const
 {
-    bool bSafe = true;
+    bool bEscaping = false, bSafe = true;
     for (const FStormPerson& P : People)
     {
-        if (P.State == EStormJourney::Escaping) return TEXT("TO COVER");
+        bEscaping |= P.State == EStormJourney::Escaping;
         bSafe &= P.State == EStormJourney::Sheltered;
     }
-    if (bSafe) return TEXT("IN SHELTER");
-    if (Coach.bBlocked) return TEXT("BLOCKED");
-    if (Coach.bWindHold) return TEXT("WIND HOLD");
-    if (Elapsed < Departure) return TEXT("ALERT");
-    if (Stop < 2) return TEXT("PICKUP");
-    if (bDocked) return TEXT("UNLOADING");
-    return Coach.bDetour ? TEXT("DETOUR") : TEXT("IN TRANSIT");
+    if (bSafe && bDocked && Stop == 2) return TEXT("ALL IN SHELTER");
+    FString Activity;
+    if (Coach.bBlocked) Activity = TEXT("BUS BLOCKED");
+    else if (Coach.bWindHold) Activity = TEXT("WIND HOLD");
+    else if (Elapsed < Departure) Activity = TEXT("ALERT");
+    else if (Stop < 2) Activity = bDocked && Coach.Open > 0.f ? TEXT("BOARDING") : TEXT("PICKUP");
+    else Activity = bDocked ? TEXT("UNLOADING") : TEXT("IN TRANSIT");
+    if (bEscaping) Activity += TEXT("    /    TO COVER");
+    return Activity;
+}
+
+FString FStormRouteGuide::Label() const
+{
+    switch (Lane)
+    {
+    case EStormLane::Open:    return FString::Printf(TEXT("MAIN OPEN    /    %d m TO FORK"), Metres);
+    case EStormLane::Closed:  return FString::Printf(TEXT("MAIN CLOSED    /    %d m TO FORK"), Metres);
+    case EStormLane::Blocked: return TEXT("DIRECT ROUTE    /    BLOCKED");
+    case EStormLane::Bypass:  return FString::Printf(TEXT("SOUTH BYPASS    /    %d m LEFT"), Metres);
+    default:                  return FString::Printf(TEXT("DIRECT ROUTE    /    %d m LEFT"), Metres);
+    }
+}
+
+void FStormRescue::ReadRoute(FStormRouteGuide& Out, bool bDrawPath) const
+{
+    using namespace StormTransit;
+    // Residents can reach their cellars before departure. Keep following
+    // the empty coach until it actually reaches the last stop.
+    Out.bAtTerminus = bDocked && Stop == 2;
+    Out.Coach = Coach.Position + FVector(0, 0, 320);
+    Out.Barrier = BarrierX > 0. ? FVector(BarrierX, 470., 170.) : FVector::ZeroVector;
+    if (!bCommitted) Out.Lane = BarrierX > 0. ? EStormLane::Closed : EStormLane::Open;
+    else if (Coach.bBlocked) Out.Lane = EStormLane::Blocked;
+    else Out.Lane = Coach.bDetour ? EStormLane::Bypass : EStormLane::Direct;
+
+    // Both routes share a station coordinate up to the junction. After it the
+    // driver must stay on the chosen path, even when a new obstruction appears.
+    const FRoute& Road = Route(Coach.bDetour || (!bCommitted && BarrierX > 0.));
+    const double Limit = Coach.bBlocked ? BarrierX - SpawnX - 570. : Road.Length;
+    const double Target = bCommitted ? Limit : ForkX - SpawnX;
+    Out.Metres = FMath::CeilToInt(FMath::Max(0., Target - Coach.Distance) / 100.);
+    Out.Path.Reset();
+    if (!bDrawPath) return;
+    // Anchor the dashes to the road, clear of the vehicle roof.
+    constexpr double Spacing = 220.;
+    const double Start = FMath::CeilToDouble((Coach.Distance + 520.) / Spacing) * Spacing;
+    for (double S = Start; S < Limit; S += Spacing)
+        Out.Path.Add(Road.At(S).Point + FVector(0, 0, 25));
+    if (!Out.Path.IsEmpty()) Out.Path.Add(Road.At(Limit).Point + FVector(0, 0, 25));
 }

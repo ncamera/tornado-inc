@@ -696,6 +696,7 @@ void AStormController::RunRescueChecks(int32 Frame)
     if (Frame == 1762)
     {
         FStormRescue Model;
+        FStormRouteGuide Guide;
         constexpr float Step = 1.f / 90.f;
         auto Drive = [&](int32 Steps, const FStormHazards& Danger)
         {
@@ -750,8 +751,49 @@ void AStormController::RunRescueChecks(int32 Frame)
         Verify(CompleteTrip(Road(East), true), TEXT("southern bypass"));
 
         Model.Reset(false);
+        Drive(1, Road(Remote));
+        Model.ReadRoute(Guide, true);
+        const bool bOpenLane = Guide.Lane == EStormLane::Open && Guide.IsPreview() && Guide.Metres == 41 &&
+            Guide.Barrier.IsZero() && !Guide.Path.IsEmpty() &&
+            !Guide.Path.ContainsByPredicate([](const FVector& P) { return P.Y > 3000.; });
+        Drive(1, Road(East));
+        Model.ReadRoute(Guide, true);
+        Verify(bOpenLane && Guide.Lane == EStormLane::Closed && Guide.IsPreview() && Guide.Metres == 41 &&
+            Guide.Barrier.X == Model.BarrierX && Guide.Barrier.X > 0. &&
+            Guide.Path.ContainsByPredicate([](const FVector& P) { return P.Y > 4400.; }), TEXT("fork preview"));
+
+        // Both stops can empty into their cellars before departure. The empty
+        // coach must still announce a blocked road, take the bypass and arrive.
+        const FVector EmptyRoute[] = {{-3780, 1230, 0}, {-1890, 1230, 0}, {3780, 1230, 0}};
+        Model.Reset(false);
+        Drive(7 * 90, Road(EmptyRoute));
+        Model.ReadRoute(Guide, true);
+        const bool bEmpty = Count(Model, Journey::Sheltered) == 12 && !Guide.bAtTerminus &&
+            Guide.Lane == EStormLane::Closed && !Guide.Path.IsEmpty() && Model.GetStatus() == TEXT("ALERT");
+        Drive(30 * 90, Road(EmptyRoute));
+        Model.ReadRoute(Guide, true);
+        const bool bDiverted = Guide.Lane == EStormLane::Bypass && !Guide.bAtTerminus &&
+            !Guide.Path.IsEmpty() && Model.GetStatus() == TEXT("IN TRANSIT");
+        Drive(50 * 90, Road(EmptyRoute));
+        Model.ReadRoute(Guide, true);
+        Verify(bEmpty && bDiverted && Guide.bAtTerminus && Guide.Path.IsEmpty() &&
+            Model.GetStatus() == TEXT("ALL IN SHELTER"), TEXT("empty coach detour"));
+
+        Model.Reset(false);
+        Drive(15 * 90, {});
+        Drive(18, {Model.Coach.Position, 900, 1, Road(West).Fallen});
+        Verify(Model.GetStatus().Contains(TEXT("WIND HOLD")) && Model.GetStatus().Contains(TEXT("TO COVER")),
+            TEXT("simultaneous warnings"));
+
+        Model.Reset(false);
         for (int32 I = 0; I < 60 * 90 && Model.Coach.Position.X < 0; ++I) Model.Step(Step, {});
+        Model.ReadRoute(Guide, true);
+        const bool bDirect = !Guide.IsPreview() && Guide.Lane == EStormLane::Direct && !Guide.Path.IsEmpty();
         Drive(900, Road(East));
+        Model.ReadRoute(Guide, true);
+        Verify(bDirect && Guide.Lane == EStormLane::Blocked && Guide.Path.IsEmpty() &&
+            Guide.Label().Contains(TEXT("BLOCKED")) && Model.GetStatus().Contains(TEXT("BLOCKED")),
+            TEXT("committed lane closed"));
         Verify(Model.bCommitted && Model.Coach.bBlocked && !Model.Coach.bDetour &&
             Model.Coach.Speed == 0 && Model.Coach.Position.X + 460 < Model.BarrierX &&
             Model.BarrierX <= East[0].X && Count(Model, Journey::Aboard) == 12, TEXT("late road closure"));
@@ -856,19 +898,42 @@ void AStormController::RunRescueChecks(int32 Frame)
         Simulate(4.f, FVector2D::ZeroVector);
         Ground = FVector(1300, 2350, 0);
         Zoom = ZoomLead = ZoomGoal = .86f;
+    }
+    if (Frame == 1910)
+    {
+        Verify(RouteGuide.Lane == EStormLane::Closed && GuideOpacity == 1.f && !RouteGuide.Path.IsEmpty(),
+            TEXT("live closure warning"));
+        Capture(TEXT("ForkWarning"));
+    }
+    if (Frame == 1912)
+    {
         for (int32 I = 0; I < 90 && !Live.bCommitted; ++I) Simulate(.5f, FVector2D::ZeroVector);
+        Simulate(.4f, FVector2D::ZeroVector);
+        FrameStorm(0.f);
+        Evacuation->UpdateOcclusion(Eye, Ground, false);
+        const bool bRight = Evacuation->IsBusVisible() && Evacuation->GetTurnSignal() == 1 &&
+            Evacuation->HasWheelSpray();
+        Evacuation->UpdateOcclusion(Eye, Ground, true);
+        Verify(bRight && Evacuation->GetTurnSignal() == 1 && Evacuation->IsTurnLampLit() &&
+            !Evacuation->HasWheelSpray() && RouteGuide.Lane == EStormLane::Bypass &&
+            !RouteGuide.IsPreview() && !RouteGuide.Path.IsEmpty(), TEXT("turn and motion comfort"));
     }
     if (Frame == 1935) Capture(TEXT("ShelterRoute"));
     if (Frame == 1940) Simulate(11.f, FVector2D::ZeroVector);
     if (Frame == 1978)
     {
         Capture(TEXT("Bypass"));
+        Verify(RouteGuide.Lane == EStormLane::Bypass && RouteGuide.Metres > 0 &&
+            !RouteGuide.Path.IsEmpty() && RouteGuide.Barrier.X == Live.BarrierX, TEXT("bypass guide"));
         Verify(Shops == 1 && Live.Coach.bDetour && Passengers == 12 && Live.Coach.Position.Y > 3600.,
             TEXT("district bypass"));
     }
     if (Frame == 1983)
     {
         StartRun();
+        FrameStorm(0.f);
+        Verify(GuideOpacity == 0.f && RouteGuide.Lane == EStormLane::Open && RouteGuide.Path.IsEmpty() &&
+            !Evacuation->HasWheelSpray() && !Evacuation->GetTurnSignal(), TEXT("guide reset"));
         Verify(!Live.bCommitted && !Live.Coach.bDetour && Live.BarrierX == 0 &&
             Live.Elapsed == 0 && !Passengers && !Sheltered && Waiting == 12 &&
             Street->GetFallenFronts().IsEmpty(), TEXT("evacuation reset"));
