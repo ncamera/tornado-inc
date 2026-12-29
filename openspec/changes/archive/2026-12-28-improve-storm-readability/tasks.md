@@ -8,4 +8,4 @@
 
 - [x] 2.1 Inspect both scales in motion and compare to the prior checkpoint and concepts. Retest corrections and profile three uncaptured physical and three control runs.
 - [x] 2.2 Complete independent review and resolve findings. Validate offline launcher behavior, audio, prior gameplay and profile isolation.
-- [ ] 2.3 Publish the verified package and local clip, confirm final launch, notify the player and record the evidence.
+- [x] 2.3 Publish the verified package and local clip, confirm final launch, notify the player and record the evidence.
