@@ -2,7 +2,7 @@
 
 Steer a tornado through a world that rebuilds against your last attack. Pull back from a collapsing roof to pick your next route while the clock keeps running.
 
-**P03.1 · The workshop.** This Windows prototype adds a framed repair shop, curling corrugated panels, wet asphalt and windblown trees to The Crossing. The image below is concept art.
+**P03.2 · Storm feedback.** This Windows prototype adds directional audio, captions, motion controls and a persistent comfort panel to the playable workshop. The image below is concept art.
 
 ![The Crossing, close pursuit](concepts/the-crossing.png)
 
@@ -17,7 +17,9 @@ Steer a tornado through a world that rebuilds against your last attack. Pull bac
 
 Launch the root `TornadoInc.exe` in a writable copy of the complete package. Enter or Space starts the selected mode. Tab switches modes on the title screen or takes you back there from pause or results.
 
-In this build, the P01 and P02 menu labels identify Wind Test and The Crossing. The checkpoint folder identifies the installed version. Select P02 for the new workshop in P03.1.
+Press C from either title screen or while paused to open **Comfort & audio**. Choose a row with Up or Down and adjust with Left or Right. Enter cycles a setting. Escape or C returns to the previous screen. Changes save automatically within the checkpoint. A paused game stays paused.
+
+Try reduced motion to keep pursuit distance steady through stance changes. It also slows zoom, softens decorative debris and removes the score pulse. Captions report the direction of an event at the instant it happens. They work while muted. High contrast and larger labels can be enabled independently. Wind, destruction and reward volumes range from 0 to 100 percent in ten steps.
 
 Steer with WASD or the arrows. Turn the camera by dragging with the right mouse button. Pull back with the wheel or minus, then zoom in with the wheel or plus. M mutes, Escape pauses or resumes, R retries from pause or results and Q exits from a menu.
 
@@ -43,11 +45,14 @@ Use Windows, UE 5.9.0 (CL 61469031), Visual Studio 2022 Build Tools with MSVC 14
 $stage = Join-Path $env:TEMP ("WindTest-" + [guid]::NewGuid())
 ./Tools/Build-WindTest.ps1 -EngineRoot $env:UE_ROOT -Archive $stage
 ./Tools/Test-WindTest.ps1 -Package "$stage/Windows"
+./Tools/Test-WindTest.ps1 -Package "$stage/Windows" -Resolution 1920x1080 -Audio
 ```
 
 The build script also runs the test once. Inspect the reported QA profile's screenshots and `Saved/WindTest.txt`. Each test launches the same Shipping build as the player with a disposable user directory. The root launcher uses Windows .NET Framework 4.x and keeps player settings in the checkpoint's `Player/Saved` directory. Keep all package files together and use a writable folder. Shipping excludes the Development trace listener. The game needs no inbound network access or firewall exceptions.
 
 Tests sample TCP and UDP endpoints during packaged play and reject a candidate if they observe game sockets or miss the process. Sampling supplements the Shipping compile guard and can miss short-lived connections. The scripted checks include a repeatable close view of the workshop, a paused fold, overhead inspection and a return to the starting pose.
+
+The test relaunches the same QA profile to check settings. Supported test sizes are 1280x720, 1920x1080, 2560x1080 and 3840x2160. The optional audio test exercises real-time procedural playback at low output gain and writes the pre-output mix to `Saved/StormMix.pcm` inside the disposable profile. The file contains the game's own stereo effects at 24 kHz, signed 16-bit little-endian. It does not record the microphone or other applications.
 
 The four native material assets under `Content/Storm` are included in the repository. To regenerate them after changing the recipes in `StormMaterialsCommandlet.cpp`, build the editor module and run the commandlet from the repository root. This replaces those four graphs, including any manual edits. Generated package identifiers can vary.
 

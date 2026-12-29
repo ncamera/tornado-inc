@@ -3,6 +3,7 @@
 param(
     [Parameter(Mandatory)][string]$Package,
     [string]$Profiles = (Join-Path ([IO.Path]::GetTempPath()) 'TornadoIncQA'),
+    [ValidateSet('1280x720','1920x1080','2560x1080','3840x2160')][string]$Resolution = '1280x720',
     [switch]$Audio
 )
 $ErrorActionPreference = 'Stop'
@@ -12,36 +13,42 @@ if (!(Test-Path -LiteralPath "$binaries/TornadoInc-Win64-Shipping.exe" -PathType
     (Test-Path -LiteralPath "$binaries/TornadoInc.exe")) {
     throw 'Refusing to launch an unverified or Development package. Rebuild as Shipping.'
 }
+if ($exe.VersionInfo.ProductName -cne 'Tornado Inc QA v2') {
+    throw 'This package needs a different version of the QA launcher. Use the test script from its own revision.'
+}
 $profilePath = Join-Path ([IO.Path]::GetFullPath($Profiles)) ([guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $profilePath | Out-Null
 $mode = if ($Audio) { '-CheckAudio' } else { '-Check' }
-$launch = @($mode, ('"' + $profilePath + '"'))
+$launch = @($mode, ('"' + $profilePath + '"'), $Resolution)
 $gamePath = (Get-Item -LiteralPath "$binaries/TornadoInc-Win64-Shipping.exe").FullName
-$deadline = [Diagnostics.Stopwatch]::StartNew()
-$process = Start-Process -FilePath $exe.FullName -WorkingDirectory $exe.DirectoryName -WindowStyle Hidden -ArgumentList $launch -PassThru
-Write-Output "QA profile $profilePath"
-# Check the game in this package, including its launcher. Keep network information
-# about unrelated processes out of the report. Do not change Windows firewall rules.
-$samples = 0
-$endpointSeen = $false
-while (!$process.WaitForExit(200)) {
-    if ($deadline.Elapsed.TotalSeconds -ge 120) { throw "Timeout. Inspect QA process $($process.Id) and its log." }
-    $games = @(Get-Process -Name TornadoInc-Win64-Shipping -ErrorAction SilentlyContinue |
-        Where-Object { $_.Path -eq $gamePath -and $_.StartTime -ge $process.StartTime })
-    if (!$games.Count) { continue }
-    $ids = @($process.Id) + $games.Id
-    $rows = & "$env:SystemRoot/System32/netstat.exe" -ano
-    if ($LASTEXITCODE -ne 0) { throw 'Network endpoint check failed.' }
-    foreach ($line in $rows) {
-        if ($line -match '^\s*(TCP|UDP)\s+\S+\s+.+?\s+(\d+)\s*$' -and $ids -contains [int]$Matches[2]) {
-            $endpointSeen = $true
+function Invoke-OfflineCheck {
+    $deadline = [Diagnostics.Stopwatch]::StartNew()
+    $process = Start-Process -FilePath $exe.FullName -WorkingDirectory $exe.DirectoryName -WindowStyle Hidden -ArgumentList $launch -PassThru
+    # Check the game in this package, including its launcher. Keep network information
+    # about unrelated processes out of the report. Do not change Windows firewall rules.
+    $samples = 0
+    $endpointSeen = $false
+    while (!$process.WaitForExit(200)) {
+        if ($deadline.Elapsed.TotalSeconds -ge 120) { throw "Timeout. Inspect QA process $($process.Id) and its log." }
+        $games = @(Get-Process -Name TornadoInc-Win64-Shipping -ErrorAction SilentlyContinue |
+            Where-Object { $_.Path -eq $gamePath -and $_.StartTime -ge $process.StartTime })
+        if (!$games.Count) { continue }
+        $ids = @($process.Id) + $games.Id
+        $rows = & "$env:SystemRoot/System32/netstat.exe" -ano
+        if ($LASTEXITCODE -ne 0) { throw 'Network endpoint check failed.' }
+        foreach ($line in $rows) {
+            if ($line -match '^\s*(TCP|UDP)\s+\S+\s+.+?\s+(\d+)\s*$' -and $ids -contains [int]$Matches[2]) {
+                $endpointSeen = $true
+            }
         }
+        $samples++
     }
-    $samples++
+    if ($process.ExitCode -ne 0) { throw "Game exit code $($process.ExitCode)" }
+    if (!$samples -or $endpointSeen) { throw "Offline verification failed. Samples $samples, endpoint seen $endpointSeen." }
+    Write-Output "No game endpoints in $samples TCP/UDP samples."
 }
-if ($process.ExitCode -ne 0) { throw "Game exit code $($process.ExitCode)" }
-if (!$samples -or $endpointSeen) { throw "Offline verification failed. Samples $samples, endpoint seen $endpointSeen." }
-Write-Output "No game endpoints in $samples TCP/UDP samples."
+Write-Output "QA profile $profilePath"
+Invoke-OfflineCheck
 $log = Get-Content -Raw -LiteralPath (Join-Path $profilePath 'Saved/WindTest.txt')
 if ($log -match 'StormCheck FAIL' -or $log -notmatch 'StormCheck complete failures=0' -or
     $log -notmatch 'StormCheck muted=1') { throw 'Game verification failed. Inspect WindTest.txt.' }
@@ -58,16 +65,35 @@ $expected = @('street and ready state', 'enter, forward and wheel input',
               'ordinary route and credit', 'early departure', 'extended chain', 'straps resist wind',
               'fast sweep fails', 'frame rate sweep', 'missed objective', 'cooked surface graphs',
               'workshop intact', 'edge lift', 'fold paused', 'progressive release', 'exposed frame',
-              'collapse at altitude', 'return to rubble', 'workshop retry')
+              'collapse at altitude', 'return to rubble', 'workshop retry',
+              'pier and material contacts', 'stereo material mix', 'comfort controls', 'comfort escape',
+              'feedback retry', 'stable stance view', 'caption clock freeze', 'comfort damage parity',
+              'comfort return', 'paired caption and credit', 'relieved support')
+if ($Audio) { $expected += 'live audio pause','live stereo stream','live audio retry' }
 $actual = [regex]::Matches($log, 'StormCheck PASS ([^\r\n]+)') | ForEach-Object { $_.Groups[1].Value }
 if (($actual -join '|') -cne ($expected -join '|')) { throw "Unexpected checks $actual" }
 $frames = 'Ready','Pursuit','MainStreet','Oblique','Aerial','Paused','Results','Impact','GoalMet','Obstruction','Pole',
           'Crossing','Roof','Sweep','Upgrade','Supports','Loss','Intact','Hinge','Hold','Tear','Rafters','Overhead','Debris',
-          'Restored','Close','CloseLift','CloseTear'
+          'Restored','Close','CloseLift','CloseTear','Comfort','CaptionLift','CaptionPause','ComfortAerial','CaptionReward'
+$launch[0] = '-CheckResume'
+Invoke-OfflineCheck
+$result = Get-Content -Raw -LiteralPath (Join-Path $profilePath 'Saved/WindTest.txt')
+$extra = $result.Substring($log.Length)
+if ($extra -notmatch 'StormCheck PASS comfort relaunch' -or $extra -notmatch 'StormCheck PASS both titles' -or
+    $extra -notmatch 'StormCheck complete failures=0' -or $extra -match 'StormCheck FAIL') { throw 'Preferences did not survive relaunch.' }
+$frames += 'TitleSettings','WindTitle','WindSettings'
 foreach ($name in $frames) {
     $frame = Get-Item -LiteralPath (Join-Path $profilePath "Saved/Screenshots/Windows/$name.png")
     if ($frame.Length -lt 1024) { throw "Empty screenshot $name" }
+    $reader = [IO.File]::OpenRead($frame.FullName)
+    try {
+        $header = [byte[]]::new(24)
+        if ($reader.Read($header,0,24) -ne 24) { throw "Bad PNG header $name" }
+        $w = $header[18] * 256 + $header[19]
+        $h = $header[22] * 256 + $header[23]
+        if ("${w}x${h}" -ne $Resolution) { throw "Wrong capture size $name ${w}x${h}" }
+    } finally { $reader.Dispose() }
 }
 $settings = Get-Content -Raw -LiteralPath (Join-Path $profilePath 'Saved/Config/Windows/GameUserSettings.ini')
 if ($settings -notmatch 'Muted=True') { throw 'Mute setting did not persist in QA profile.' }
-Write-Output "Passed $($actual.Count) checks and captured $($frames.Count) frames for inspection."
+Write-Output "Passed $($actual.Count + 2) checks and captured $($frames.Count) frames at $Resolution for inspection."

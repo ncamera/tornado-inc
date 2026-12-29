@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
+#include "StormEvent.h"
 #include "StormStreet.generated.h"
 
 class UInstancedStaticMeshComponent;
@@ -18,6 +19,8 @@ class TORNADOINC_API AStormStreet : public AActor
 public:
     AStormStreet();
     void Step(float Dt, const FVector& Ground, float Radius, float Power);
+    // Read after every simulation substep. The next Step or reset clears this view.
+    const TArray<FStormEvent>& GetStepEvents() const { return StepEvents; }
     void ResetStreet();
     void ConfigureDistrict(bool bCrossing, bool bStraps);
     int32 GetFallenShops() const { return FallenShops; }
@@ -43,6 +46,7 @@ private:
         FTransform Original;
         FTransform Pose = Original;
         bool bOccluded = false;
+        EStormCue ImpactCue = EStormCue::WoodImpact;
     };
 
     struct FBlock
@@ -56,6 +60,7 @@ private:
         int32 Support = 0;
         int32 Stage = 0;
         float Stress = 0;
+        float NextStrain = 0;
         float FallTime = 0;
         float PeelTime = 0;
         bool bSupportsOnly = false;
@@ -79,6 +84,13 @@ private:
         FVector Axis;
         float Spin;
         float Age = 0;
+    };
+
+    struct FRecentContact
+    {
+        EStormCue Cue;
+        FVector Location;
+        float Time;
     };
 
     UPROPERTY()
@@ -114,7 +126,12 @@ private:
     FString StressLabel;
     float StressFraction = 0;
     float SupportStress = 0;
+    float NextSupportStrain = 0;
+    TArray<FStormEvent> StepEvents;
+    TArray<FRecentContact> RecentContacts;
 
+    void Chatter(float Stress, float Excess, float& Next, const FVector& Location);
+    void Contact(EStormCue Cue, const FVector& Location, float Speed);
     void StepStructures(float Dt, const FVector& Ground, float Radius, float Power);
     void RenderBlock(const FBlock& Block);
     void AnimateDamage(FBlock& Block, float Dt);

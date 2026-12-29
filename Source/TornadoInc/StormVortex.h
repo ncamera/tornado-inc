@@ -14,7 +14,7 @@ class TORNADOINC_API AStormVortex : public AActor
 
 public:
     AStormVortex();
-    void Animate(const FVector& Ground, float Radius, float Seconds, const FVector& Eye);
+    void Animate(const FVector& Ground, float Radius, float Seconds, const FVector& Eye, float MotionReduction);
 
 protected:
     virtual void BeginPlay() override;

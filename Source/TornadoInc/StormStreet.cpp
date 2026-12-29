@@ -402,6 +402,8 @@ void AStormStreet::BuildTarget(double X, double Y, bool bBarrel)
     auto Part = [&](double DX, double DY, double Z, FVector Size, uint32 Tint, int32 Shape)
     {
         Place({X + DX, Y + DY, Z}, Size, Tint, FRotator::ZeroRotator, Shape, &Target.Pieces, true);
+        // Drums and barrier feet are steel. The painted rails and posts are wood.
+        Target.Pieces.Last().ImpactCue = bBarrel || Tint == Iron ? EStormCue::MetalImpact : EStormCue::WoodImpact;
     };
     if (bBarrel)
     {
@@ -428,6 +430,7 @@ void AStormStreet::BreakTarget(FTarget& Target, const FVector& Ground, float Pow
 {
     Target.bBroken = true;
     ++BrokenCount;
+    StepEvents.Add({EStormCue::Prop, Target.Center, Power});
     const FVector Inward = (Ground - Target.Center).GetSafeNormal2D();
     const FVector Tangent(Inward.Y, -Inward.X, 0);
     for (const FPiece& Piece : Target.Pieces)
@@ -438,8 +441,42 @@ void AStormStreet::BreakTarget(FTarget& Target, const FVector& Ground, float Pow
     }
 }
 
+void AStormStreet::Chatter(float Stress, float Excess, float& Next, const FVector& Location)
+{
+    if (Excess <= 0.f || Stress < .45f || DistrictTime < Next) return;
+    StepEvents.Add({EStormCue::Strain, Location, Stress});
+    Next = DistrictTime + .28f;
+}
+
+void AStormStreet::Contact(EStormCue Cue, const FVector& Location, float Speed)
+{
+    // Group a small cluster of same-material contacts, even across substeps.
+    // Keep the strongest contact in this step and retain separate left/right hits.
+    constexpr double ClusterRadius = 300.;
+    const float Strength = FMath::Clamp(Speed / 1200.f, 0.f, 1.f);
+    for (FStormEvent& Event : StepEvents)
+    {
+        if (Event.Cue != Cue || FVector::DistSquared2D(Event.Location, Location) > ClusterRadius * ClusterRadius) continue;
+        if (Strength > Event.Strength) Event = {Cue, Location, Strength};
+        return;
+    }
+    for (const FRecentContact& Previous : RecentContacts)
+    {
+        if (Previous.Cue == Cue && DistrictTime - Previous.Time < .06f &&
+            FVector::DistSquared2D(Previous.Location, Location) <= ClusterRadius * ClusterRadius) return;
+    }
+
+    // The 37 props and 13 active structures can each transition only once per
+    // step. Limit the debris tail after all of those have had a chance to emit.
+    if (StepEvents.Num() >= 64) return;
+    StepEvents.Add({Cue, Location, Strength});
+    if (RecentContacts.Num() == 16) RecentContacts.RemoveAt(0, 1, EAllowShrinking::No);
+    RecentContacts.Add({Cue, Location, DistrictTime});
+}
+
 void AStormStreet::Step(float Dt, const FVector& Ground, float Radius, float Power)
 {
+    StepEvents.Reset();
     if (Dt <= 0 || Radius <= 0) return;
     DistrictTime += Dt;
     if (bInCrossing) StepStructures(Dt, Ground, Radius, Power);
@@ -473,6 +510,7 @@ void AStormStreet::Step(float Dt, const FVector& Ground, float Radius, float Pow
         if (bLanded)
         {
             P.Z = Floor;
+            Contact(Shard.Piece.ImpactCue, P, float(-Shard.Velocity.Z));
             const FVector Size = Shard.Pose.GetScale3D();
             const FRotator Rest(Size.X < Size.Z ? 90. : 0., Shard.Pose.Rotator().Yaw, 0.);
             Shard.Pose.SetRotation(Rest.Quaternion());
@@ -563,6 +601,9 @@ void AStormStreet::ConfigureDistrict(bool bCrossing, bool bStraps)
 {
     bInCrossing = bCrossing;
     DistrictTime = 0.f;
+    StepEvents.Reset();
+    RecentContacts.Reset();
+    NextSupportStrain = 0.f;
     bReinforced = bCrossing && bStraps;
     FallenShops = ElevatorStage = DamageEvents = 0;
     StressLabel.Reset();
@@ -571,7 +612,7 @@ void AStormStreet::ConfigureDistrict(bool bCrossing, bool bStraps)
     {
         if (!Block.Support && !Block.ShopHeight) continue;
         Block.Stage = 0;
-        Block.Stress = Block.FallTime = Block.PeelTime = 0;
+        Block.NextStrain = Block.Stress = Block.FallTime = Block.PeelTime = 0;
         Block.bPoseDirty = false;
         for (FPiece& Piece : Block.Pieces)
         {
@@ -609,19 +650,26 @@ void AStormStreet::StepStructures(float Dt, const FVector& Ground, float Radius,
     const double DistanceToPier = FVector::Dist2D(Ground, GetSupportTarget());
     if (ElevatorStage < 3)
     {
+        const FVector Pier = GetSupportTarget() + FVector(0, 0, 620);
         constexpr float Resistance = .6125f * 61.f * 61.f;
         const float Excess = Pressure(DistanceToPier) - Resistance;
         if (Accumulate(SupportStress, Excess, 8.f * (.6125f * 84.f * 84.f - Resistance)))
         {
+            StepEvents.Add({EStormCue::Support, Pier});
+            NextSupportStrain = 0.f;
             ++ElevatorStage;
             ++DamageEvents;
             SupportStress = 0.f;
         }
-        else if (DistanceToPier < Nearest)
+        else
         {
-            StressLabel = Excess > 0 ? TEXT("SUPPORT") : TEXT("FOCUS CORE");
-            StressFraction = SupportStress;
-            Nearest = DistanceToPier;
+            Chatter(SupportStress, Excess, NextSupportStrain, Pier);
+            if (DistanceToPier < Nearest)
+            {
+                StressLabel = Excess > 0 ? TEXT("SUPPORT") : TEXT("FOCUS CORE");
+                StressFraction = SupportStress;
+                Nearest = DistanceToPier;
+            }
         }
     }
     for (FBlock& Block : Blocks)
@@ -631,20 +679,27 @@ void AStormStreet::StepStructures(float Dt, const FVector& Ground, float Radius,
             const double D = FVector::Dist2D(Ground, Block.Eave);
             const bool bRoof = Block.Stage == 0;
             const bool bStrapped = bRoof && bReinforced;
+            const FVector Source = Block.Eave + FVector(0, 0, Block.ShopHeight);
             const float Excess = Pressure(D) - .6125f * 26.f * 26.f;
             const float Capacity = bStrapped ? 1090.f : bRoof ? 420.f : 590.f;
             if (Accumulate(Block.Stress, FMath::Min(Excess, 510.f), Capacity))
             {
+                StepEvents.Add({bRoof ? EStormCue::Roof : EStormCue::Frame, Source});
+                Block.NextStrain = 0.f;
                 Block.Stress = 0;
                 ++Block.Stage;
                 ++DamageEvents;
                 if (Block.Stage == 2) ++FallenShops;
             }
-            else if (D < Nearest)
+            else
             {
-                StressLabel = bStrapped ? TEXT("ROOF STRAPS") : bRoof ? TEXT("ROOF") : TEXT("FRAME");
-                StressFraction = Block.Stress;
-                Nearest = D;
+                Chatter(Block.Stress, Excess, Block.NextStrain, Source);
+                if (D < Nearest)
+                {
+                    StressLabel = bStrapped ? TEXT("ROOF STRAPS") : bRoof ? TEXT("ROOF") : TEXT("FRAME");
+                    StressFraction = Block.Stress;
+                    Nearest = D;
+                }
             }
         }
         if (Block.Support && Block.Support <= ElevatorStage) Block.Stage = 2;

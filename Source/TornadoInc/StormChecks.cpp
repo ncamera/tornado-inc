@@ -1,6 +1,8 @@
 #include "StormController.h"
 #include "StormStreet.h"
 #include "StormWorkshop.h"
+#include "Components/AudioComponent.h"
+#include "Sound/SoundWaveProcedural.h"
 #include "StormEvacuation.h"
 #include "Misc/FileHelper.h"
 #include "Trace/Config.h"
@@ -55,7 +57,26 @@ void AStormController::QueueCheckInput()
     Key(1398, 1399, EKeys::Escape);
     Key(1400, 1401, EKeys::R);
     Key(1480, 1481, EKeys::Escape);
-    Key(1484, 1485, EKeys::Q);
+    Key(1483, 1484, EKeys::C);
+    for (int32 Row = 0; Row < 7; ++Row)
+    {
+        const int32 At = 1486 + Row * 6;
+        if (Row) Key(At - 3, At - 2, EKeys::Down);
+        Key(At, At + 1, Row < 4 ? EKeys::Enter : EKeys::Left);
+    }
+    Key(1525, 1526, EKeys::Escape);
+    Key(1528, 1529, EKeys::R);
+    Key(1531, 1532, EKeys::F);
+    Key(1632, 1633, EKeys::Escape);
+    Key(1642, 1643, EKeys::Escape);
+    Key(1985, 1986, EKeys::Escape);
+    Key(1989, 1990, EKeys::Q);
+    Key(2006, 2007, EKeys::C);
+    Key(2012, 2013, EKeys::C);
+    Key(2016, 2017, EKeys::Tab);
+    Key(2020, 2021, EKeys::C);
+    Key(2026, 2027, EKeys::Escape);
+    Key(2030, 2031, EKeys::Q);
     if (Next == 33)
         InputKey(FInputKeyEventArgs(nullptr, FInputDeviceId::CreateFromInternalId(0), EKeys::MouseWheelAxis,
             -1.f, 1.f / 30.f, 1, FPlatformTime::Cycles64()));
@@ -412,9 +433,205 @@ void AStormController::RunCrossingChecks()
     if (Frame == 1435) Capture(TEXT("Close"));
     if (Frame == 1460) Capture(TEXT("CloseLift"));
     if (Frame == 1474) Capture(TEXT("CloseTear"));
-    if (Frame == 1482)
-        RecordCheck(FString::Printf(TEXT("StormCheck complete failures=%d"), Failures));
-    if (Frame == 1490)
+}
+
+void AStormController::CheckMixer()
+{
+    FStormMixer Probe;
+    int16 PCM[8192];
+    auto Energy = [&](EStormCue Cue, float Yaw, float Altitude, float Damage, float Reward)
+    {
+        Probe.Reset();
+        Probe.Push({Cue, FVector(0, 1000, 0), 1.f, 1000, 1});
+        Probe.Render(PCM, 4096, FVector::ZeroVector, Yaw, 1, Altitude, 0, Damage, Reward);
+        FVector2D E = FVector2D::ZeroVector;
+        for (int32 I = 0; I < 8192; I += 2)
+        {
+            E.X += FMath::Square(double(PCM[I]));
+            E.Y += FMath::Square(double(PCM[I + 1]));
+        }
+        return E;
+    };
+    const FVector2D R = Energy(EStormCue::Roof, 0, 0, 1, 0);
+    const FVector2D L = Energy(EStormCue::Roof, 180, 1, 1, 0);
+    const FVector2D Center = Energy(EStormCue::Reward, 0, 0, 0, 1);
+    const bool bStereo = R.Y > 4 * R.X && L.X > 4 * L.Y && Center.X > 0 && Center.X == Center.Y;
+    bool bDistinct = true;
+    TSet<uint32> Fingerprints;
+    for (EStormCue Cue : {EStormCue::Strain, EStormCue::Roof, EStormCue::Frame, EStormCue::Support,
+                          EStormCue::MetalImpact, EStormCue::WoodImpact, EStormCue::Prop})
+    {
+        bDistinct &= Energy(Cue, 0, 1, 1, 0).Y > 0;
+        Fingerprints.Add(FCrc::MemCrc32(PCM, sizeof(PCM)));
+    }
+    const bool bGains = Energy(EStormCue::Frame, 0, 0, 0, 1).IsZero() &&
+        Energy(EStormCue::Reward, 0, 0, 1, 0).IsZero();
+    Probe.Reset();
+    const bool bPass = bStereo && bDistinct && bGains && Fingerprints.Num() == 7 && !Probe.ActiveVoices();
+    if (!bPass) ++Failures;
+    RecordCheck(FString::Printf(TEXT("Roof energy near %.0f/%.0f reversed aerial %.0f/%.0f, distinct %d"),
+        R.X, R.Y, L.X, L.Y, Fingerprints.Num()));
+    RecordCheck(FString::Printf(TEXT("StormCheck %s stereo material mix"), bPass ? TEXT("PASS") : TEXT("FAIL")));
+}
+
+void AStormController::RunFeedbackChecks(float RealStep)
+{
+    const int32 Frame = ++CheckFrame;
+    constexpr float Dt = 1.f / 30.f;
+    auto Verify = [this](bool bPass, const TCHAR* Name)
+    {
+        if (!bPass) ++Failures;
+        RecordCheck(FString::Printf(TEXT("StormCheck %s %s"), bPass ? TEXT("PASS") : TEXT("FAIL"), Name));
+    };
+    auto Capture = [](const TCHAR* Name)
+    {
+        FScreenshotRequest::RequestScreenshot(FPaths::Combine(FPaths::ScreenShotDir(), FString(Name) + TEXT(".png")), true, false);
+    };
+    auto Configured = [this]()
+    {
+        return bReducedMotion && bHighContrast && bCaptions && bLargeHUD &&
+            WindLevel == 6 && DamageLevel == 8 && RewardLevel == 7;
+    };
+    if (bResumeCheck)
+    {
+        ReadControls(Dt);
+        FrameStorm(Dt);
+        if (Frame == 2001) Verify(Configured() && bMuted && bReady, TEXT("comfort relaunch"));
+        if (Frame == 2010) Capture(TEXT("TitleSettings"));
+        if (Frame == 2018) Capture(TEXT("WindTitle"));
+        if (Frame == 2024) Capture(TEXT("WindSettings"));
+        if (Frame == 2028)
+        {
+            Verify(!bComfortOpen && bReady && !bCrossing && Configured(), TEXT("both titles"));
+            RecordCheck(FString::Printf(TEXT("StormCheck complete failures=%d"), Failures));
+        }
+        if (Frame >= 2035) UKismetSystemLibrary::QuitGame(this, this, EQuitPreference::Quit, false);
+        return;
+    }
+    if (Frame == 1480)
+    {
+        ReferenceClock = TimeLeft;
+        Verify(CueCounts[int32(EStormCue::Support)] > 0 && CueCounts[int32(EStormCue::WoodImpact)] > 0 &&
+            CueCounts[int32(EStormCue::MetalImpact)] > 0, TEXT("pier and material contacts"));
+        CheckMixer();
+    }
+    if (Frame == 1529)
+    {
+        Ground = FVector(-3780, 0, 0);
+        FMemory::Memzero(CueCounts);
+    }
+    if (Frame == 1645) ZoomGoal = 1.f;
+    if (Frame == 1701) ZoomGoal = 0.f;
+    if (Frame < 1760 || Frame >= 1985) ReadControls(Dt);
+    if (Frame < 1760) FrameStorm(Dt);
+    if (Frame == 1524)
+    {
+        Verify(bSuspended && bComfortOpen && Configured() && ReferenceClock == TimeLeft, TEXT("comfort controls"));
+        Capture(TEXT("Comfort"));
+    }
+    if (Frame == 1526) Verify(bSuspended && !bComfortOpen && TimeLeft == ReferenceClock, TEXT("comfort escape"));
+    if (Frame == 1528) Verify(CaptionLine.IsEmpty() && RewardLine.IsEmpty(), TEXT("feedback retry"));
+    if (Frame == 1529) ReferenceDistance = float(FVector::Distance(Eye, Ground));
+    if (Frame == 1579)
+    {
+        Verify(Shape == 1.f && FMath::IsNearlyEqual(ReferenceDistance, float(FVector::Distance(Eye, Ground)), .1f),
+            TEXT("stable stance view"));
+    }
+    if (Frame == 1617) Capture(TEXT("CaptionLift"));
+    if (Frame == 1631)
+    {
+        ReferenceClock = TimeLeft;
+        HeldCaption = CaptionLine;
+        HeldReward = RewardLine;
+    }
+    if (Frame == 1641)
+    {
+        Verify(bSuspended && TimeLeft == ReferenceClock && !HeldCaption.IsEmpty() &&
+            CaptionLine == HeldCaption && RewardLine == HeldReward, TEXT("caption clock freeze"));
+        Capture(TEXT("CaptionPause"));
+    }
+    if (Frame == 1700)
+    {
+        Verify(Zoom > .99f && CueCounts[int32(EStormCue::Strain)] > 0 &&
+            CueCounts[int32(EStormCue::Roof)] == 2 && CueCounts[int32(EStormCue::Frame)] == 2 &&
+            CueCounts[int32(EStormCue::Reward)] == 2 && Shops == 2 && Score == 3200, TEXT("comfort damage parity"));
+        Capture(TEXT("ComfortAerial"));
+    }
+    if (Frame == 1758)
+    {
+        Verify(Zoom < .01f, TEXT("comfort return"));
+        StartRun();
+        Shape = 1.f;
+        bWide = true;
+        Ground = FVector(-3780, 0, 0);
+        Simulate(3.2f, FVector2D::ZeroVector);
+        Verify(CaptionLine.Contains(TEXT("LEFT + RIGHT")) && CaptionLine.Contains(TEXT("FRAME COLLAPSE")) && RewardLine.Contains(TEXT("+3000")) &&
+            RewardCount == 2 && Score == 3200, TEXT("paired caption and credit"));
+        FrameStorm(0.f);
+        Capture(TEXT("CaptionReward"));
+    }
+    if (Frame == 1760)
+    {
+        StartRun();
+        FMemory::Memzero(CueCounts);
+        Ground = Street->GetSupportTarget();
+        Simulate(4.2f, FVector2D::ZeroVector);
+        const int32 Warnings = CueCounts[int32(EStormCue::Strain)];
+        Ground = FVector(9000, 0, 0);
+        Simulate(.7f, FVector2D::ZeroVector);
+        Verify(Warnings > 0 && Warnings == CueCounts[int32(EStormCue::Strain)] && !ElevatorStage,
+            TEXT("relieved support"));
+        bPreviousMute = bMuted;
+        if (bAudioCheck && bMuted) ToggleMute();
+        StartRun();
+        Ground = FVector(-3700, 690, 0);
+        AudioStartFrames = AudioFramesQueued;
+    }
+    if (Frame == 1761 && bAudioCheck)
+    {
+        if (!bAudioPausedOnce && AudioElapsed > 2.12f)
+        {
+            if (PausedFrames++ == 0)
+            {
+                bSuspended = true;
+                HeldVoices = Mixer.ActiveVoices();
+                HeldCaption = CaptionLine;
+                HeldReward = RewardLine;
+            }
+            if (PausedFrames < 14)
+            {
+                CheckFrame = 1760;
+                return;
+            }
+            Verify(Speaker && Speaker->bIsPaused && HeldVoices > 0 && Mixer.ActiveVoices() == HeldVoices &&
+                !HeldReward.IsEmpty() && HeldReward == RewardLine && HeldCaption == CaptionLine, TEXT("live audio pause"));
+            bAudioPausedOnce = true;
+            bSuspended = false;
+        }
+        AudioElapsed += RealStep;
+        ReadControls(RealStep);
+        FrameStorm(RealStep);
+        if (AudioElapsed < 4.f)
+        {
+            CheckFrame = 1760;
+            return;
+        }
+        const int32 Count = AudioFramesQueued - AudioStartFrames;
+        RecordCheck(FString::Printf(TEXT("Real-time audio %.3f seconds %d frames, shops %d, playing %d, queued bytes %d"),
+            AudioElapsed, Count, Shops, int32(Speaker && Speaker->IsPlaying()), Sound ? Sound->GetAvailableAudioByteCount() : -1));
+        const bool bSaved = FFileHelper::SaveArrayToFile(RecordedMix, *(FPaths::ProjectSavedDir() / TEXT("StormMix.pcm")));
+        Verify(bSaved && Speaker && Speaker->IsPlaying() && Count > 72000 && Shops > 0, TEXT("live stereo stream"));
+        Announce({EStormCue::Roof, Ground});
+        const bool bHadVoices = Mixer.ActiveVoices() > 0;
+        StartRun();
+        Verify(bHadVoices && !Mixer.ActiveVoices() && !Speaker && !Sound && CaptionLine.IsEmpty() &&
+            RewardLine.IsEmpty(), TEXT("live audio retry"));
+        if (bMuted != bPreviousMute) ToggleMute();
+        AudioElapsed = 0.f;
+    }
+    if (Frame == 1761) CheckFrame = 1984;
+    if (Frame == 1987) RecordCheck(FString::Printf(TEXT("StormCheck complete failures=%d"), Failures));
+    if (Frame >= 1995)
     {
         RecordCheck(TEXT("StormCheck FAIL quit input"));
         UKismetSystemLibrary::QuitGame(this, this, EQuitPreference::Quit, false);

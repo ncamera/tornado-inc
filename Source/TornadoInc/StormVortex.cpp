@@ -160,7 +160,7 @@ void AStormVortex::BeginPlay()
     UVs.Reserve(4 * StormCloud::Count);
 }
 
-void AStormVortex::Animate(const FVector& Ground, float Radius, float Seconds, const FVector& Eye)
+void AStormVortex::Animate(const FVector& Ground, float Radius, float Seconds, const FVector& Eye, float MotionReduction)
 {
     using namespace StormCloud;
     SetActorLocation(Ground);
@@ -221,6 +221,7 @@ void AStormVortex::Animate(const FVector& Ground, float Radius, float Seconds, c
         const float Fade = FMath::SmoothStep(0.f, .085f, Life) * FMath::SmoothStep(0.f, .15f, 1.f - Life);
         const float ParcelScale = bDebris ? Radius : bDust ? Radius * .77f : CoreRadius;
         float Size = ParcelScale * Fade * (Row == 2 || Row == 5 ? .42f + .75f * Sun : 1.f);
+        if (bStrand || (bDebris && Index % 3)) Size *= 1.f - .90f * MotionReduction;
         const FVector Axis(.046f * H * FMath::Sin(.78f * Time - H),
             H * (-.12f + .075f * FMath::Cos(.52f * Time - .84f * H)), H);
         const FVector Center = (Axis + Orbit * Radial) * ParcelScale;

@@ -4,16 +4,9 @@
 #include "StormVortex.h"
 #include "StormEvacuation.h"
 #include "Camera/CameraTypes.h"
-#include "Components/AudioComponent.h"
 #include "Engine/World.h"
 #include "Kismet/GameplayStatics.h"
 #include "Kismet/KismetSystemLibrary.h"
-#include "Sound/SoundWaveProcedural.h"
-
-namespace
-{
-    constexpr int32 SampleRate = 24000;
-}
 
 AStormGameMode::AStormGameMode()
 {
@@ -38,12 +31,16 @@ void AStormController::BeginPlay()
     TargetCount = Street->GetTargetCount();
     SetInputMode(FInputModeGameOnly());
     SetViewTarget(this);
+    GConfig->GetBool(TEXT("WindTest"), TEXT("Muted"), bMuted, GGameUserSettingsIni);
+    LoadComfort();
     ShowMenu(true);
     FrameStorm(0.f);
-    GConfig->GetBool(TEXT("WindTest"), TEXT("Muted"), bMuted, GGameUserSettingsIni);
     FString TestDirectory;
     bChecking = FParse::Param(FCommandLine::Get(), TEXT("StormCheck")) &&
         FParse::Value(FCommandLine::Get(), TEXT("UserDir="), TestDirectory) && !TestDirectory.IsEmpty();
+    bAudioCheck = bChecking && FParse::Param(FCommandLine::Get(), TEXT("StormAudioCheck"));
+    bResumeCheck = bChecking && FParse::Param(FCommandLine::Get(), TEXT("StormResumeCheck"));
+    if (bResumeCheck) CheckFrame = 1999;
     UE_LOG(LogTemp, Display, TEXT("WindTest ready, %d targets, save directory %s"), TargetCount, *FPaths::ProjectSavedDir());
 }
 
@@ -65,10 +62,16 @@ void AStormController::StartRun()
     if (!bSecondVisit) bRoofDefense = false;
     bWide = bSlow = false;
     Shape = ChainLeft = 0.f;
-    DamageEvents = Shops = ElevatorStage = 0;
+    Shops = ElevatorStage = 0;
     TimeLeft = bCrossing ? 180.f : 90.f;
     Score = Broken = Chain = 0;
-    LastHitAge = ImpactAge = FractureAge = CollapseAge = 10.f;
+    LastHitAge = 10.f;
+    ClearAudio();
+    CaptionLeft = RewardLeft = VisualTime = 0.f;
+    MotionBlend = bReducedMotion ? 1.f : 0.f;
+    CaptionLine.Reset();
+    RewardLine.Reset();
+    bComfortOpen = false;
     Ground = FVector(-6200, 0, 0);
     Velocity = FVector::ZeroVector;
     Orbit = Zoom = ZoomGoal = AnimationTime = 0.f;
@@ -83,7 +86,8 @@ void AStormController::PlayerTick(float DeltaSeconds)
     if (!Street || !Vortex) return;
     if (bChecking)
     {
-        RunChecks();
+        if (CheckFrame >= 1479) RunFeedbackChecks(DeltaSeconds);
+        else RunChecks();
         UpdateAudio();
         return;
     }
@@ -95,6 +99,17 @@ void AStormController::PlayerTick(float DeltaSeconds)
 void AStormController::ReadControls(float Dt)
 {
     if (WasInputKeyJustPressed(EKeys::M)) ToggleMute();
+    if (bComfortOpen)
+    {
+        ReadComfort();
+        return;
+    }
+    if ((bReady || bSuspended) && WasInputKeyJustPressed(EKeys::C))
+    {
+        ComfortRow = 0;
+        bComfortOpen = true;
+        return;
+    }
     if (bReady || bFinished || bSuspended)
     {
         if (WasInputKeyJustPressed(EKeys::Q))
@@ -161,7 +176,9 @@ void AStormController::Simulate(float Dt, const FVector2D& Move)
         Ground.X = FMath::Clamp(Ground.X, -8500., bCrossing ? 21500. : 8500.);
         Ground.Y = FMath::Clamp(Ground.Y, -6200., 6200.);
         Shape = FMath::FInterpConstantTo(Shape, bWide ? 1.f : 0.f, Step, Upgrade == 1 ? 1.5f : 1.f / 1.5f);
+        TickFeedback(Step);
         Street->Step(Step, Ground, RadiusCm(), PeakWind() / 84.f);
+        for (const auto& Event : Street->GetStepEvents()) Announce(Event);
         LastHitAge += Step;
         if (bCrossing) AdvanceDistrict(Step);
         else if (LastHitAge > 2.2f) Chain = 0;
@@ -171,7 +188,7 @@ void AStormController::Simulate(float Dt, const FVector2D& Move)
             if (!bCrossing) Chain += Hits - Broken;
             Score += (Hits - Broken) * 100;
             Broken = Hits;
-            LastHitAge = ImpactAge = 0.f;
+            LastHitAge = 0.f;
         }
         Remaining -= Step;
     }
@@ -188,11 +205,6 @@ void AStormController::AdvanceDistrict(float Step)
 {
     ChainLeft = FMath::Max(0.f, ChainLeft - Step);
     if (ChainLeft == 0.f) Chain = 0;
-    if (DamageEvents < Street->GetDamageEvents())
-    {
-        FractureAge = 0.f;
-        DamageEvents = Street->GetDamageEvents();
-    }
     const bool bUndecided = !bSecondVisit && Shops < 3 && ElevatorStage < 3;
     while (Shops < Street->GetFallenShops())
     {
@@ -210,7 +222,8 @@ void AStormController::CreditCollapse(int32 Points)
     Chain = FMath::Min(3, Chain + 1);
     ChainLeft = Upgrade == 2 ? 16.f : 10.f;
     Score += Points * Chain;
-    LastHitAge = CollapseAge = 0.f;
+    LastHitAge = 0.f;
+    Announce({EStormCue::Reward, Ground, 1.f, Points * Chain, Chain});
 }
 
 void AStormController::UpdateDistrictDisplay()
@@ -228,19 +241,24 @@ void AStormController::FrameStorm(float Dt)
 {
     if (!bSuspended && !bFinished)
     {
-        AnimationTime += Dt * FMath::Sqrt(PeakWind() / 84.f);
-        Zoom = FMath::Lerp(Zoom, ZoomGoal, 1.f - FMath::Exp(-7.f * Dt));
+        MotionBlend = FMath::FInterpConstantTo(MotionBlend, bReducedMotion ? 1.f : 0.f, Dt, 1.5f);
+        const float Elapsed = Dt * FMath::Sqrt(PeakWind() / 84.f);
+        AnimationTime += Elapsed;
+        VisualTime += Elapsed * (1.f - .42f * MotionBlend);
+        const float Smoothed = FMath::Lerp(Zoom, ZoomGoal, 1.f - FMath::Exp(-7.f * Dt));
+        Zoom = FMath::Lerp(Smoothed, FMath::FInterpConstantTo(Zoom, Smoothed, Dt, .72f), MotionBlend);
     }
     const FRotator Heading(0, Orbit, 0);
-    const double Distance = FMath::Lerp(2450. + 850. * Shape, bCrossing ? 16000. : 12000., Zoom);
+    const double CameraShape = bCrossing ? FMath::Lerp(Shape, 1.f, MotionBlend) : 0.;
+    const double Distance = FMath::Lerp(2450. + 850. * CameraShape, bCrossing ? 16000. : 12000., Zoom);
     const double Tilt = FMath::Lerp(bCrossing ? 21. : 24., 65., Zoom);
     const double Angle = FMath::DegreesToRadians(Tilt);
-    const double Offset = FMath::Lerp(bCrossing ? 0.30 - .11 * Shape : 0.21, 0.07, Zoom);
+    const double Offset = FMath::Lerp(bCrossing ? 0.30 - .11 * CameraShape : 0.21, 0.07, Zoom);
     Eye = Ground + Heading.RotateVector(FVector(-FMath::Cos(Angle), Offset, FMath::Sin(Angle)) * Distance);
     ViewAngles = FRotator(-Tilt + FMath::Lerp(bCrossing ? 11. : 9., 3., Zoom), Orbit, 0);
     Street->UpdateOcclusion(Eye, Ground);
     Evacuation->UpdateOcclusion(Eye, Ground);
-    Vortex->Animate(Ground, RadiusCm(), AnimationTime, Eye);
+    Vortex->Animate(Ground, RadiusCm(), VisualTime, Eye, MotionBlend);
 }
 
 void AStormController::CalcCamera(float DeltaTime, FMinimalViewInfo& OutResult)
@@ -254,49 +272,7 @@ void AStormController::CalcCamera(float DeltaTime, FMinimalViewInfo& OutResult)
 void AStormController::ToggleMute()
 {
     bMuted = !bMuted;
+    ClearAudio();
     GConfig->SetBool(TEXT("WindTest"), TEXT("Muted"), bMuted, GGameUserSettingsIni);
     GConfig->Flush(false, GGameUserSettingsIni);
-}
-
-void AStormController::UpdateAudio()
-{
-    if (!Sound)
-    {
-        Sound = NewObject<USoundWaveProcedural>(this);
-        Sound->SetSampleRate(SampleRate);
-        Sound->NumChannels = 1;
-        Sound->Duration = INDEFINITELY_LOOPING_DURATION;
-        Speaker = UGameplayStatics::CreateSound2D(this, Sound, 1.f, 1.f, 0.f, nullptr, false, false);
-    }
-    if (!Speaker) return;
-    Speaker->SetVolumeMultiplier(bMuted || bSuspended ? 0.f : (bReady || bFinished ? 0.28f : 1.f));
-    // Mix filtered wind and a short crack with a decaying low impact on each break.
-    for (int32 Buffer = 0; Buffer < 4 && Sound->GetAvailableAudioByteCount() < 4096; ++Buffer)
-    {
-        int16 Samples[512];
-        for (int16& Sample : Samples)
-        {
-            const float N = Noise.FRandRange(-1.f, 1.f);
-            Low += .018f * (N - Low);
-            Mid += .13f * (N - Mid);
-            Air += .002f * (Mid - Air);
-            const float Gust = (Low - Air) * 1.16f + Mid * .085f;
-            const float Hit = ImpactAge < .6f ?
-                N * FMath::Exp(-42.f * ImpactAge) * .38f +
-                FMath::Sin(ImpactAge * (530.f - 270.f * ImpactAge)) * FMath::Exp(-10.f * ImpactAge) * .46f : 0.f;
-            const float Crack = FractureAge < .55f ?
-                (.28f * N + .6f * Mid) * FMath::Exp(-8.f * FractureAge) : 0.f;
-            const float T = CollapseAge;
-            const float Rumble = T < 1.4f ? FMath::Exp(-3.f * T) *
-                (.42f * FMath::Sin(T * (380.f - 98.f * T)) + 1.2f * Low +
-                 .1f * FMath::Sin(T * (1350.f + 210.f * Chain + 470.f * T))) : 0.f;
-            const float Mix = Hit + Crack + Rumble + Gust * (.76f - Zoom * .3f - Shape * .12f);
-            Sample = int16(FMath::Clamp(Mix, -1.f, 1.f) * 29000.f);
-            ImpactAge += 1.f / SampleRate;
-            FractureAge += 1.f / SampleRate;
-            CollapseAge += 1.f / SampleRate;
-        }
-        Sound->QueueAudio(reinterpret_cast<const uint8*>(Samples), sizeof(Samples));
-    }
-    if (!Speaker->IsPlaying()) Speaker->Play();
 }

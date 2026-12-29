@@ -3,6 +3,8 @@ using System.Diagnostics;
 using System.IO;
 using System.Windows.Forms;
 
+[assembly: System.Reflection.AssemblyProduct("Tornado Inc QA v2")]
+
 // A Shipping build normally shares local settings across all versions.
 // Give every package a private profile before launching the engine.
 static class CheckpointLauncher
@@ -13,13 +15,21 @@ static class CheckpointLauncher
         string root = AppDomain.CurrentDomain.BaseDirectory;
         string game = Path.Combine(root, @"TornadoInc\Binaries\Win64\TornadoInc-Win64-Shipping.exe");
         string profile = Path.Combine(root, "Player");
-        bool test = args.Length == 2 && (args[0] == "-Check" || args[0] == "-CheckAudio");
+        bool test = (args.Length == 2 || args.Length == 3) &&
+            (args[0] == "-Check" || args[0] == "-CheckAudio" || args[0] == "-CheckResume");
+        if (!test && args.Length > 0 && args[0].StartsWith("-Check", StringComparison.OrdinalIgnoreCase))
+            return 2;
         if (test) profile = Path.GetFullPath(args[1]);
         string options = "-UserDir=\"" + profile + "\" -NoSplash";
         if (test)
         {
-            options += " -StormCheck -windowed -ResX=1280 -ResY=720 -unattended -RenderOffscreen -NoScreenMessages";
-            if (args[0] == "-Check") options += " -NoSound";
+            string size = args.Length == 3 ? args[2] : "1280x720";
+            if (size != "1280x720" && size != "1920x1080" && size != "2560x1080" && size != "3840x2160")
+                return 2;
+            options += " -StormCheck -windowed -ResX=" + size.Split('x')[0] + " -ResY=" + size.Split('x')[1] +
+                       " -unattended -RenderOffscreen -NoScreenMessages";
+            options += args[0] == "-CheckAudio" ? " -StormAudioCheck" : " -NoSound";
+            if (args[0] == "-CheckResume") options += " -StormResumeCheck";
         }
         try
         {

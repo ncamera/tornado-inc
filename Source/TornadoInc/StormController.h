@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "GameFramework/GameModeBase.h"
 #include "GameFramework/PlayerController.h"
+#include "StormMixer.h"
 #include "StormController.generated.h"
 
 class AStormStreet;
@@ -40,6 +41,17 @@ public:
     bool bSuspended = false;
     bool bFinished = false;
     bool bMuted = false;
+    bool bComfortOpen = false;
+    bool bReducedMotion = false;
+    bool bCaptions = false;
+    bool bHighContrast = false;
+    bool bLargeHUD = false;
+    int32 ComfortRow = 0;
+    int32 WindLevel = 7;
+    int32 DamageLevel = 9;
+    int32 RewardLevel = 8;
+    FString CaptionLine;
+    FString RewardLine;
     bool bCrossing = true;
     bool bWide = false;
     bool bSlow = false;
@@ -80,14 +92,21 @@ private:
     float Zoom = 0.f;
     float ZoomGoal = 0.f;
     float AnimationTime = 0.f;
-    float ImpactAge = 10.f;
-    float FractureAge = 10.f;
-    float CollapseAge = 10.f;
-    int32 DamageEvents = 0;
-    float Low = 0.f;
-    float Mid = 0.f;
-    float Air = 0.f;
-    FRandomStream Noise{310};
+    float MotionBlend = 0.f;
+    float VisualTime = 0.f;
+    FStormMixer Mixer;
+    float CaptionLeft = 0.f;
+    float RewardLeft = 0.f;
+    int32 RewardTotal = 0;
+    int32 RewardCount = 0;
+    int32 CaptionPriority = 0;
+    FString CaptionSide;
+    EStormCue LastCue = EStormCue::Prop;
+    void Announce(const FStormEvent& Event);
+    void TickFeedback(float Step);
+    void LoadComfort();
+    void ReadComfort();
+    void ClearAudio();
     void StartRun();
     void ShowMenu(bool bSelectCrossing);
     void AdvanceDistrict(float Step);
@@ -104,6 +123,22 @@ private:
     void RunChecks();
     void QueueCheckInput();
     void RunCrossingChecks();
+    void RunFeedbackChecks(float RealStep);
+    void CheckMixer();
+    bool bAudioCheck = false;
+    bool bResumeCheck = false;
+    bool bPreviousMute = false;
+    float AudioElapsed = 0.f;
+    int32 AudioFramesQueued = 0;
+    int32 AudioStartFrames = 0;
+    bool bAudioPausedOnce = false;
+    int32 PausedFrames = 0;
+    int32 HeldVoices = 0;
+    FString HeldCaption;
+    FString HeldReward;
+    TArray<uint8> RecordedMix;
+    int32 CueCounts[8]{};
+    float ReferenceDistance = 0.f;
     int32 CheckFrame = 0;
     int32 Failures = 0;
     bool bChecking = false;

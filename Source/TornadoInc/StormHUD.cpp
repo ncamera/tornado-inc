@@ -14,6 +14,13 @@ namespace StormInstruments
     const FLinearColor Ink(0.005f, 0.012f, 0.019f);
     constexpr int32 Challenge = 12;
 
+    // Use the same font metrics as the runtime Canvas when fitting dynamic labels.
+    struct FInstrumentText : FCanvasTextItem
+    {
+        using FCanvasTextItem::FCanvasTextItem;
+        using FCanvasTextItem::GetTextSize;
+    };
+
     FString Clock(float Seconds)
     {
         const int32 Whole = FMath::Max(0, FMath::CeilToInt(Seconds));
@@ -31,13 +38,19 @@ namespace StormInstruments
         float H;
 
         void Label(float X, float Y, const FString& Value, float Size, FLinearColor Color,
-                   bool bCenter = true, bool bTitle = false) const
+                   bool bCenter = true, bool bTitle = false, float MaxWidth = 0.f) const
         {
             const FVector2D Position(FMath::RoundToFloat(X * Scale), FMath::RoundToFloat(Y * Scale));
             // Canvas needs a runtime UFont even when using a custom Slate typeface.
-            FCanvasTextItem Text(Position, FText::AsCultureInvariant(Value), UEngine::GetMediumFont(), Color);
+            FInstrumentText Text(Position, FText::AsCultureInvariant(Value), UEngine::GetMediumFont(), Color);
+            const float Magnification = Run.bLargeHUD && Size < 40.f ? 1.25f : 1.f;
             Text.SlateFontInfo = FCoreStyle::GetDefaultFontStyle(
-                bTitle ? TEXT("Black") : TEXT("BoldCondensed"), FMath::Max(8.f, Size * Scale));
+                bTitle ? TEXT("Black") : TEXT("BoldCondensed"), FMath::Max(8.f, Size * Scale * Magnification));
+            if (MaxWidth > 0.f)
+            {
+                const double Measured = Text.GetTextSize(1.f).X;
+                if (Measured > MaxWidth * Scale) Text.Scale = FVector2D(MaxWidth * Scale / Measured);
+            }
             Text.bCentreX = bCenter;
             Text.bCentreY = true;
             if (Color != Ink)
@@ -72,11 +85,69 @@ namespace StormInstruments
             return Run.Upgrade == 1 ? TEXT("Faster shape changes") : TEXT("Longer chains");
         }
 
+        void MenuFooter(float X, float Y, bool bRetry) const
+        {
+            FString Actions = Run.bMuted ? TEXT("M   Unmute") : TEXT("M   Mute");
+            if (bRetry) Actions += TEXT("       R   Retry");
+            Actions += TEXT("       Q   Quit");
+            Label(X, Y, Actions, 15.f, Mist);
+            Label(X, Y + 44.f, Run.bReady ?
+                  (Run.bCrossing ? TEXT("TAB    Switch to Wind Test") : TEXT("TAB    Switch to The Crossing")) :
+                  TEXT("TAB    Return to title"), 15.f, Amber);
+            if (Run.bReady || Run.bSuspended)
+            {
+                Label(X, Y + 88.f, TEXT("C    Comfort & audio"), 16.f, White);
+            }
+        }
+
+        void ComfortMenu(float X, float Y) const
+        {
+            const TCHAR* Names[] = {TEXT("Reduced motion"), TEXT("Event captions"), TEXT("High contrast"),
+                TEXT("Larger HUD"), TEXT("Wind"), TEXT("Destruction"), TEXT("Rewards")};
+            const bool Enabled[] = {Run.bReducedMotion, Run.bCaptions, Run.bHighContrast, Run.bLargeHUD};
+            const int32 Levels[] = {Run.WindLevel, Run.DamageLevel, Run.RewardLevel};
+            const float Left = X - 284.f;
+            Label(X, Y - 359.f, Run.bSuspended ? TEXT("PAUSED     /     P03.2") : TEXT("TORNADO INC     /     P03.2"), 16.f, Amber);
+            Label(X, Y - 300.f, TEXT("COMFORT & AUDIO"), 41.f, White, true, true, 568.f);
+            Label(Left, Y - 235.f, TEXT("DISPLAY"), 14.f, Amber, false);
+            Label(Left, Y + 50.f, Run.bMuted ? TEXT("VOLUME     /     MUTED") : TEXT("VOLUME"), 14.f, Amber, false);
+            for (int32 I = 0; I < int32(UE_ARRAY_COUNT(Names)); ++I)
+            {
+                const float Center = Y - 188.f + I * 58.f + (I >= 4 ? 54.f : 0.f);
+                const bool bSelected = Run.ComfortRow == I;
+                const FLinearColor Foreground = bSelected ? Ink : White;
+                Rect(Left, Center - 26.f, 568.f, 52.f, bSelected ? Amber : White.CopyWithNewOpacity(.07f));
+                if (bSelected)
+                {
+                    Line(Left + 14.f, Center - 7.f, Left + 21.f, Center, 3.f, Ink);
+                    Line(Left + 14.f, Center + 7.f, Left + 21.f, Center, 3.f, Ink);
+                }
+                Label(Left + 36.f, Center, Names[I], 18.f, Foreground, false);
+                if (I < 4)
+                {
+                    Label(X + 226.f, Center, Enabled[I] ? TEXT("ON") : TEXT("OFF"), 16.f, Foreground);
+                }
+                else
+                {
+                    const int32 Value = FMath::Clamp(Levels[I - 4], 0, 10);
+                    for (int32 J = 0; J < 10; ++J)
+                    {
+                        Rect(X + 5.f + J * 17.f, Center - 7.f, 13.f, 14.f,
+                            J < Value ? (bSelected ? Ink : Amber) : Foreground.CopyWithNewOpacity(.23f));
+                    }
+                    Label(X + 226.f, Center, FString::Printf(TEXT("%d%%"), Value * 10), 16.f, Foreground);
+                }
+            }
+            Label(X, Y + 282.f, TEXT("Up / Down   Select      Left / Right   Adjust"), 16.f, Mist);
+            Label(X, Y + 326.f, TEXT("Enter   Cycle      Esc / C   Back"), 16.f, White);
+            Label(X, Y + 375.f, TEXT("Changes save automatically."), 15.f, Amber);
+        }
+
         void CrossingMenu(float X, float Y) const
         {
             const bool bChoice = Run.bFinished && !Run.bSecondVisit;
             const bool bWon = CrossingWon();
-            Label(X, Y - 304.f, Run.bReady ? TEXT("P02     /     THE CROSSING") :
+            Label(X, Y - 304.f, Run.bReady ? TEXT("THE CROSSING     /     P03.2") :
                   Run.bSecondVisit ? TEXT("THE CROSSING     /     VISIT 02") :
                   TEXT("THE CROSSING     /     VISIT 01"), 16.f, Amber);
             Label(X, Y - 240.f, Run.bReady ? TEXT("TORNADO INC") :
@@ -144,14 +215,7 @@ namespace StormInstruments
                 Label(X, Y + 218.f, Run.bReady ? TEXT("ENTER  /  SPACE     START RUN") :
                       Run.bSuspended ? TEXT("ESC     RESUME") : TEXT("R     RETRY VISIT"), 16.f, Ink, true, true);
             }
-            FString Footer = Run.bMuted ? TEXT("M   Unmute") : TEXT("M   Mute");
-            if (Run.bSuspended || bChoice)
-            {
-                Footer += TEXT("          R   Retry");
-            }
-            Label(X, Y + 283.f, Footer + TEXT("          Q   Quit"), 15.f, Mist);
-            Label(X, Y + 330.f, Run.bReady ? TEXT("TAB    Switch to Wind Test") :
-                  TEXT("TAB    Return to title"), 15.f, Amber);
+            MenuFooter(X, Y + 283.f, Run.bSuspended || bChoice);
         }
 
         void Menu() const
@@ -159,22 +223,29 @@ namespace StormInstruments
             // Keep the funnel visible on the left and darken just the controls side.
             const float X = W * 0.74f;
             const float Y = H * 0.5f;
-            const float Edge = X - 300.f;
+            const float Edge = X - 332.f;
+            const float Opacity = Run.bHighContrast ? 1.f : Run.bComfortOpen ? .92f : .84f;
             const float Fade = 520.f;
             constexpr int32 Bands = 80;
             for (int32 I = 0; I < Bands; ++I)
             {
                 const float T = static_cast<float>(I) / Bands;
                 Rect(Edge - Fade + T * Fade, 0.f, Fade / Bands, H,
-                     Ink.CopyWithNewOpacity(0.84f * FMath::SmoothStep(0.f, 1.f, T)));
+                     Ink.CopyWithNewOpacity(Opacity * FMath::SmoothStep(0.f, 1.f, T)));
             }
-            Rect(Edge, 0.f, W - Edge, H, Ink.CopyWithNewOpacity(0.84f));
+            Rect(Edge, 0.f, W - Edge, H, Ink.CopyWithNewOpacity(Opacity));
+            if (Run.bSuspended) Captions(W * .25f, H - 137.f);
+            if (Run.bComfortOpen)
+            {
+                ComfortMenu(X, Y);
+                return;
+            }
             if (Run.bCrossing)
             {
                 CrossingMenu(X, Y);
                 return;
             }
-            Label(X, Y - 240.f, TEXT("P01     /     WIND TEST"), 16.f, Amber);
+            Label(X, Y - 240.f, TEXT("WIND TEST     /     P03.2"), 16.f, Amber);
             const bool bWon = Run.Broken >= Challenge;
             const FString Heading = Run.bReady ? TEXT("TORNADO INC") :
                 Run.bSuspended ? TEXT("PAUSED") : bWon ? TEXT("GOAL MET") : TEXT("TIME UP");
@@ -212,19 +283,12 @@ namespace StormInstruments
             Rect(X - 225.f, Y + 148.f, 450.f, 60.f, Amber);
             Label(X, Y + 178.f, Run.bReady ? TEXT("ENTER  /  SPACE     START RUN") :
                   Run.bSuspended ? TEXT("ESC     RESUME") : TEXT("R     TRY AGAIN"), 16.f, Ink, true, true);
-            FString Footer = Run.bMuted ? TEXT("M   Unmute") : TEXT("M   Mute");
-            if (Run.bSuspended)
-            {
-                Footer += TEXT("          R   Retry");
-            }
-            Label(X, Y + 246.f, Footer + TEXT("          Q   Quit"), 15.f, Mist);
-            Label(X, Y + 293.f, Run.bReady ? TEXT("TAB    Switch to The Crossing") :
-                  TEXT("TAB    Return to title"), 15.f, Amber);
+            MenuFooter(X, Y + 246.f, Run.bSuspended);
         }
 
         void Timer() const
         {
-            const float X = W * 0.5f - 71.f;
+            const float X = W * 0.5f - (Run.bLargeHUD ? 89.f : 71.f);
             constexpr float Y = 47.f;
             constexpr float R = 16.f;
             for (int32 I = 0; I < 32; ++I)
@@ -262,6 +326,26 @@ namespace StormInstruments
             Label(X, Y + 5.f, FString::Printf(TEXT("%d km/h"), FMath::RoundToInt(Run.WindKph)), 29.f, White);
         }
 
+        bool ShowsCaptions() const
+        {
+            return Run.bCaptions && (!Run.CaptionLine.IsEmpty() || !Run.RewardLine.IsEmpty());
+        }
+
+        void Captions(float X, float Y) const
+        {
+            if (!ShowsCaptions()) return;
+            const auto Row = [&](const FString& Value, FLinearColor Tint)
+            {
+                if (Value.IsEmpty()) return;
+                Rect(X - 238.f, Y - 21.f, 476.f, 42.f, Ink.CopyWithNewOpacity(Run.bHighContrast ? 1.f : .88f));
+                Rect(X - 238.f, Y - 21.f, 4.f, 42.f, Tint);
+                Label(X, Y, Value, 17.f, Tint, true, false, 448.f);
+                Y += 44.f;
+            };
+            Row(Run.CaptionLine, White);
+            Row(Run.RewardLine, Amber);
+        }
+
         void SupportMarker() const
         {
             if (Run.ElevatorStage >= 3) return;
@@ -270,8 +354,12 @@ namespace StormInstruments
             FVector2D Pixel;
             const bool bProjected = Run.ProjectWorldLocationToScreen(Run.SupportTarget, Pixel, true);
             const FVector2D Point = bProjected ? Pixel / Scale : FVector2D::ZeroVector;
-            const bool bVisible = bProjected && Point.X >= 108. && Point.X <= W - 108. &&
-                Point.Y >= 188. && Point.Y <= H - 200.;
+            // Project on the structure when the arrow fits. Reserve a clear lane
+            // below the captions for targets above or behind the camera.
+            const float Top = ShowsCaptions() ? 241.f : 192.f;
+            const float HalfWidth = Run.bLargeHUD ? 117.f : 94.f;
+            const bool bVisible = bProjected && Point.X >= HalfWidth + 16.f && Point.X <= W - HalfWidth - 16.f &&
+                Point.Y >= Top + 45.f && Point.Y <= H - 211.f;
             float X, Y, DX, DY;
             if (bVisible)
             {
@@ -288,14 +376,16 @@ namespace StormInstruments
                 const FVector2D Dir = FVector2D(Local.Y, -Local.X).GetSafeNormal();
                 DX = static_cast<float>(Dir.X);
                 DY = static_cast<float>(Dir.Y);
-                const float Length = FMath::Min((W * 0.5f - 145.f) / FMath::Max(0.001f, FMath::Abs(DX)),
-                    (H * 0.5f - 207.f) / FMath::Max(0.001f, FMath::Abs(DY)));
+                const float Margin = DY < 0.f ? Top : 243.f;
+                const float Length = FMath::Min((W * 0.5f - HalfWidth - 27.f) / FMath::Max(0.001f, FMath::Abs(DX)),
+                    (H * 0.5f - Margin) / FMath::Max(0.001f, FMath::Abs(DY)));
                 X = W * 0.5f + DX * Length;
                 Y = H * 0.5f + DY * Length;
             }
-            Rect(X - 94.f, Y - 16.f, 188.f, 32.f, Ink.CopyWithNewOpacity(0.76f));
-            Label(X, Y, FString::Printf(TEXT("SUPPORT %d    %d m"), Run.ElevatorStage + 1, Metres), 14.f, White);
-            const float Distance = 12.f + 1.f / FMath::Max(FMath::Abs(DX) / 96.f, FMath::Abs(DY) / 19.f);
+            Rect(X - HalfWidth, Y - 19.f, 2.f * HalfWidth, 38.f, Ink.CopyWithNewOpacity(Run.bHighContrast ? 1.f : .84f));
+            Label(X, Y, FString::Printf(TEXT("SUPPORT %d    %d m"), Run.ElevatorStage + 1, Metres),
+                  14.f, White, true, false, 2.f * HalfWidth - 12.f);
+            const float Distance = 12.f + 1.f / FMath::Max(FMath::Abs(DX) / (HalfWidth + 2.f), FMath::Abs(DY) / 21.f);
             const float TipX = X + DX * Distance;
             const float TipY = Y + DY * Distance;
             for (const float Side : {-9.f, 9.f})
@@ -309,18 +399,18 @@ namespace StormInstruments
             SupportMarker();
             const bool bWon = CrossingWon();
             Label(42.f, 38.f, bWon ? TEXT("GOAL MET    /    KEEP SCORING") :
-                  TEXT("DESTROY SHOPS OR THE ELEVATOR"), 15.f, Amber, false);
+                  TEXT("DESTROY SHOPS OR THE ELEVATOR"), 15.f, Amber, false, false, 387.f);
             Label(42.f, 76.f, FString::Printf(TEXT("%d/3 shops      %d/3 supports"), Run.Shops,
-                  Run.ElevatorStage), 19.f, White, false);
+                  Run.ElevatorStage), 19.f, White, false, false, 387.f);
             if (Run.bSecondVisit)
             {
-                Label(42.f, 111.f, Defense() + TEXT("   /   ") + Upgrade(), 14.f, White, false);
+                Label(42.f, 111.f, Defense() + TEXT("   /   ") + Upgrade(), 14.f, White, false, false, 387.f);
             }
 
-            const float BusX = W - 218.f;
+            const float BusX = W - 233.f;
             Label(BusX, 38.f, Run.bMuted ? TEXT("EVACUATION    /    MUTED") : TEXT("EVACUATION"), 15.f, Amber);
             Label(BusX, 72.f, FString::Printf(TEXT("%d waiting    %d aboard    %d sheltered"),
-                  Run.Waiting, Run.Passengers, Run.Sheltered), 16.f, White);
+                  Run.Waiting, Run.Passengers, Run.Sheltered), 16.f, White, true, false, 395.f);
             Label(BusX, 105.f, Run.BusStatus, 15.f, Mist);
 
             const float Mid = W * 0.5f;
@@ -334,24 +424,48 @@ namespace StormInstruments
                 const float Progress = FMath::Clamp(Run.Stress, 0.f, 1.f);
                 Rect(Mid - 164.f, H - 87.f, 328.f, 6.f, Ink);
                 Rect(Mid - 164.f, H - 87.f, 328.f * Progress, 6.f, Amber);
-                Label(Mid, H - 113.f, Run.StressLabel, 16.f, White);
+                Label(Mid, H - 113.f, FString::Printf(TEXT("%s    %d%%"), *Run.StressLabel,
+                      FMath::FloorToInt(Progress * 100.f)), 16.f, White);
             }
             else if (Run.TimeLeft > 165.f)
             {
-                Label(Mid, H - 93.f, TEXT("Sweep the shop fronts or focus on the marked support."), 15.f, White);
+                Label(Mid, H - 93.f, TEXT("Sweep the shop fronts or focus on the marked support."), 15.f, White,
+                      true, false, 595.f);
             }
             const float ScoreX = W - 162.f;
-            const float Pulse = FMath::Clamp(1.f - Run.LastHitAge / 0.45f, 0.f, 1.f);
+            const float Pulse = Run.bReducedMotion ? 0.f : FMath::Clamp(1.f - Run.LastHitAge / 0.45f, 0.f, 1.f);
             Label(ScoreX, H - 93.f, FString::Printf(TEXT("%d PTS"), Run.Score),
-                  24.f + 3.f * Pulse, FMath::Lerp(White, Amber, Pulse));
+                  24.f + 3.f * Pulse, FMath::Lerp(White, Amber, Pulse), true, false, 268.f);
             if (Run.ChainLeft > 0.f && Run.Chain > 0)
             {
                 Label(ScoreX, H - 48.f, FString::Printf(TEXT("x%d CHAIN    %.1f s"), Run.Chain,
-                      FMath::Max(0.1f, Run.ChainLeft)), 18.f, Amber);
+                      FMath::Max(0.1f, Run.ChainLeft)), 18.f, Amber, true, false, 268.f);
             }
             else
             {
                 Label(ScoreX, H - 48.f, TEXT("CHAIN READY"), 15.f, Mist);
+            }
+        }
+
+        void InstrumentShading() const
+        {
+            const float Mid = W * .5f;
+            const float Opacity = Run.bHighContrast ? 1.f : .56f;
+            const auto Panel = [&](float X, float Y, float Width, float Height)
+            {
+                Rect(X, Y, Width, Height, Ink.CopyWithNewOpacity(Opacity));
+            };
+            Panel(22.f, 12.f, Run.bCrossing ? 425.f : 186.f, Run.bSecondVisit ? 122.f : 91.f);
+            if (Run.bCrossing) Panel(W - 445.f, 12.f, 424.f, 116.f);
+            else if (Run.bMuted) Panel(W - 162.f, 19.f, 136.f, 50.f);
+            if (!Run.bHighContrast) return;
+            Panel(Mid - 124.f, 8.f, 248.f, 78.f);
+            Panel(19.f, H - 194.f, 276.f, 176.f);
+            Panel(W - 306.f, H - 139.f, 290.f, 121.f);
+            if (Run.bCrossing)
+            {
+                const float Width = Run.StressLabel.IsEmpty() && Run.TimeLeft > 165.f ? 630.f : 430.f;
+                Panel(Mid - Width * .5f, H - 139.f, Width, 121.f);
             }
         }
 
@@ -365,7 +479,9 @@ namespace StormInstruments
                 Rect(0.f, 4.f * I, W, 4.f, Shade);
                 Rect(0.f, H - 6.f * (I + 1), W, 6.f, Shade);
             }
+            InstrumentShading();
             Timer();
+            Captions(W * .5f, 114.f);
             WindGauge();
             if (Run.bCrossing)
             {
@@ -382,10 +498,11 @@ namespace StormInstruments
                 Label(W - 94.f, 44.f, TEXT("MUTED"), 14.f, White);
             }
 
-            const float X = W - 141.f;
-            const float Pulse = Run.Broken > 0 ? FMath::Clamp(1.f - Run.LastHitAge / 0.45f, 0.f, 1.f) : 0.f;
+            const float X = W - 162.f;
+            const float Pulse = !Run.bReducedMotion && Run.Broken > 0 ?
+                FMath::Clamp(1.f - Run.LastHitAge / 0.45f, 0.f, 1.f) : 0.f;
             Label(X, H - 98.f, FString::Printf(TEXT("%d PTS"), Run.Score),
-                  24.f + 3.f * Pulse, FMath::Lerp(White, Amber, Pulse));
+                  24.f + 3.f * Pulse, FMath::Lerp(White, Amber, Pulse), true, false, 268.f);
             Label(X, H - 55.f, FString::Printf(TEXT("%d CHAIN"), Run.Chain), 21.f,
                   Run.Chain >= 2 ? Amber : White);
         }
