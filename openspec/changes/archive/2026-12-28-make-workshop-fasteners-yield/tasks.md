@@ -8,4 +8,4 @@
 
 - [x] 2.1 Verify paired approaches, recovery, controls, cadence and score in packaged play. Inspect both camera scales and actual motion.
 - [x] 2.2 Pass independent review, address findings and retest. Measure uncaptured physics, audio, offline play and settings isolation.
-- [ ] 2.3 Deliver a new immutable checkpoint, verify the permanent path, announce and record evidence.
+- [x] 2.3 Deliver a new immutable checkpoint, verify the permanent path, announce and record evidence.
