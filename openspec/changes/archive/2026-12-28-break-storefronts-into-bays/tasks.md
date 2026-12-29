@@ -8,4 +8,4 @@
 
 - [x] 2.1 Verify paired angles, withdrawal, pause, retry, cadence, geometry bounds, credit and ordinary routes in Shipping. Inspect recorded motion and both camera scales.
 - [x] 2.2 Pass independent review, resolve findings and retest. Measure performance, audio, offline launches and simultaneous isolated settings.
-- [ ] 2.3 Deliver and verify an immutable checkpoint, announce it, document measurements and archive.
+- [x] 2.3 Deliver and verify an immutable checkpoint, announce it, document measurements and archive.
