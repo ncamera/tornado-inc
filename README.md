@@ -2,7 +2,7 @@
 
 Steer a tornado through a world that rebuilds against your last attack. Pull back from a collapsing roof to pick your next route while the clock keeps running.
 
-**P01 · Wind Test.** The first Windows prototype uses a procedural street and a 90-second score challenge. The images in this README are concept art.
+**P02 · The Crossing.** The second Windows prototype adds a three-minute storm, staged structural damage, a bus evacuation and an adaptive second visit. The images in this README are concept art.
 
 ![The Crossing, close pursuit](concepts/the-crossing.png)
 
@@ -13,9 +13,22 @@ Steer a tornado through a world that rebuilds against your last attack. Pull bac
 - [First playable proposal](openspec/changes/archive/2026-12-28-build-first-playable/proposal.md) and [implementation checklist](openspec/changes/archive/2026-12-28-build-first-playable/tasks.md)
 - [The Divide, aerial steering](concepts/the-divide.png) and [image prompts](concepts/PROMPTS.md)
 
+## Play The Crossing
+
+Launch the root `TornadoInc.exe` in a writable copy of the complete package. Enter or Space starts the selected mode. Tab switches modes on the title screen or takes you back there from pause or results.
+
+Steer with WASD or the arrows. Turn the camera by dragging with the right mouse button. Pull back with the wheel or minus, then zoom in with the wheel or plus. M mutes, Escape pauses or resumes, R retries from pause or results and Q exits from a menu.
+
+Try these routes before the three minutes run out.
+
+- **Three shops.** Tap F for a wide circulation. Hold Shift while steering slowly along the street. Listen for the roof coming off and hold the wind over the exposed frame. A second collapse within ten seconds increases the reward. Keep going for up to triple points.
+- **Grain elevator.** Follow the support marker east past the shops. Focus the core with F if needed and hold it over each of the three supports. Watch the stress gauge. A quick pass gives the structure time to recover.
+
+The bus has two stops and a shelter. A collapse before it reaches the junction forces a detour. After the first result, press 1 for quicker shape changes or 2 for a longer chain window. The town responds with stronger roof attachments or an earlier evacuation. Retrying preserves the visit's conditions. Returning to the title starts a fresh pair of visits.
+
 ## Play Wind Test
 
-Open `TornadoInc.exe` at the root of the complete Windows package. Enter or Space starts a run. Steer with WASD or the arrows, orbit with right mouse drag and zoom with the wheel or minus and plus. Press M for mute and Escape to pause or resume. R retries from pause or results. Q quits from a menu.
+Press Tab on the title screen to select the original 90-second Wind Test. This mode uses a fixed funnel and standard travel speed.
 
 Break 12 orange barriers and drums before time expires. Try following the center line to the far intersection, then turn right twice. Each target pays 100 points. The chain shows consecutive hits within 2.2 seconds. Buildings are scenery in this prototype and hide when they would block your view.
 

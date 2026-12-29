@@ -16,6 +16,7 @@ namespace Street
     constexpr int32 Box = 0, Drum = 1, Ball = 2, Cone = 3;
     constexpr uint32 Iron = 0x3d4649, Glass = 0x293d47, Bone = 0xd5ceb7, Wood = 0x76533d;
     constexpr uint32 Tin = 0x808c90, Rust = 0x984133, Asphalt = 0x44494c, Orange = 0xff7118;
+    const FVector Supports[] = {{14400, 2200, 0}, {16920, 2200, 0}, {19000, 2200, 0}};
 
     FLinearColor Pigment(uint32 RGB)
     {
@@ -147,6 +148,7 @@ void AStormStreet::BeginPlay()
             BuildTarget(X, Side * 2140, false);
         }
     }
+    ConfigureDistrict(false, false);
 }
 
 void AStormStreet::BuildRoads()
@@ -221,6 +223,8 @@ void AStormStreet::BuildShop(double X, double Y, double Width, double Height, ui
     using namespace Street;
     FBlock& Block = Blocks.AddDefaulted_GetRef();
     const double Side = Y > 0. ? 1. : -1.;
+    Block.Eave = {X, Side * 1230., 0};
+    Block.ShopHeight = Height;
     const FVector Half(Width * .5 + 60., 1130., Height + 320.);
     Block.Bounds = FBox(FVector(X, Y, 0.) - Half, FVector(X, Y, 0.) + Half);
     auto Part = [&](double DX, double DY, double Z, FVector Dimensions, uint32 Finish, double Slope = 0.)
@@ -269,6 +273,14 @@ void AStormStreet::BuildShop(double X, double Y, double Width, double Height, ui
         Part(0, -1104, 305, {Width - 70., 12, 40}, Rust);
         Part(0, -943, 385, {Width - 25., 98, 19}, Bone);
     }
+    Block.StrapStart = Block.Pieces.Num();
+    for (int32 S : {-1, 1})
+    {
+        const double DX = S * Width * .43;
+        Part(DX, -963, Height * .5, {47, 19, Height}, Iron);
+        Part(DX, -965, Height - 72., {62, 23, 86}, 0xffbf35);
+        Part(DX, -485, Height + (bWorkshop ? 125 : 40), {47, 1010, 16}, Iron, bWorkshop ? -14. : 0.);
+    }
 }
 
 void AStormStreet::BuildOutskirts()
@@ -281,14 +293,39 @@ void AStormStreet::BuildOutskirts()
         {
             const double X = 14400. + I * 1260.;
             const double Y = Row * 3190.;
-            Place({X, Y, 1490}, {1190, 1190, 3000}, Bone, {}, Drum);
-            Place({X, Y, 3230}, {1220, 1220, 485}, Tin, {}, Cone);
+            FBlock& Bin = Blocks.AddDefaulted_GetRef();
+            Bin.Bounds = FBox(FVector(X-680, Y-680, -20), FVector(X+680, Y+680, 3550));
+            Bin.Support = Row < 0 ? 3 : I / 2 + 1;
+            Place({X, Y, 1490}, {1190, 1190, 3000}, Bone, {}, Drum, &Bin.Pieces);
+            Place({X, Y, 3230}, {1220, 1220, 485}, Tin, {}, Cone, &Bin.Pieces);
             for (int32 Ring = 1; Ring <= 8; ++Ring)
-                Place({X, Y, Ring * 365.}, {1202, 1202, 20}, Tin, {}, Drum);
+                Place({X, Y, Ring * 365.}, {1202, 1202, 20}, Tin, {}, Drum, &Bin.Pieces);
         }
-        Place({16300, Row * 3190., 3550}, {5520, 178, 172}, Iron);
-        Place({19000, Row * 3190., 1950}, {1020, 1750, 3920}, 0xb7b6a8);
-        Place({19000, Row * 3190., 3900}, {1140, 1940, 220}, Tin);
+        const double Y = Row * 3190.;
+        FBlock& Gantry = Blocks.AddDefaulted_GetRef();
+        Gantry.Bounds = FBox(FVector(13450, Y-180, 3380), FVector(19150, Y+180, 3720));
+        Gantry.Support = Row < 0 ? 3 : 1;
+        Place({16300, Y, 3550}, {5520, 178, 172}, Iron, {}, Box, &Gantry.Pieces);
+        FBlock& Elevator = Blocks.AddDefaulted_GetRef();
+        Elevator.Bounds = FBox(FVector(18330, Y-1050, -60), FVector(19670, Y+1050, 4100));
+        Elevator.Support = 3;
+        Place({19000, Y, 1950}, {1020, 1750, 3920}, 0xb7b6a8, {}, Box, &Elevator.Pieces);
+        Place({19000, Y, 3900}, {1140, 1940, 220}, Tin, {}, Box, &Elevator.Pieces);
+    }
+    for (int32 I = 0; I < 3; ++I)
+    {
+        const FVector Base = Supports[I];
+        FBlock& Frame = Blocks.AddDefaulted_GetRef();
+        Frame.Support = I + 1;
+        Frame.bSupportsOnly = true;
+        Frame.Bounds = FBox(Base - FVector(320, 135, 60), Base + FVector(320, 135, 1360));
+        for (int32 S : {-1, 1})
+        {
+            Place(Base + FVector(S * 202., 0, 620), {94, 116, 1240}, Orange, {}, Box, &Frame.Pieces);
+            Place(Base + FVector(0, 0, 632), {1070, 48, 51}, Iron, FRotator(S * 68., 0, 0), Box, &Frame.Pieces);
+        }
+        for (int32 J = 0; J < 3; ++J)
+            Place(Base + FVector(0, 0, 65 + J * 580), {512, 148, 120}, Bone, {}, Box, &Frame.Pieces);
     }
 
     FBlock& Tower = Blocks.AddDefaulted_GetRef();
@@ -377,6 +414,7 @@ void AStormStreet::BreakTarget(FTarget& Target, const FVector& Ground, float Pow
 void AStormStreet::Step(float Dt, const FVector& Ground, float Radius, float Power)
 {
     if (Dt <= 0 || Radius <= 0) return;
+    if (bInCrossing) StepStructures(Dt, Ground, Radius, Power);
     for (FTarget& Target : Targets)
     {
         if (Target.bBroken) continue;
@@ -421,6 +459,7 @@ void AStormStreet::Step(float Dt, const FVector& Ground, float Radius, float Pow
 
 void AStormStreet::ResetStreet()
 {
+    ConfigureDistrict(bInCrossing, bReinforced);
     Shards.Reset();
     BrokenCount = 0;
     Random.Initialize(1337);
@@ -438,14 +477,188 @@ void AStormStreet::UpdateOcclusion(const FVector& Eye, const FVector& Ground)
 {
     for (FBlock& Block : Blocks)
     {
-        const bool bCovered = FMath::LineBoxIntersection(Block.Bounds, Eye, Ground, Ground - Eye);
+        if (Block.Stage > 0)
+        {
+            // After failure, the intact building envelope no longer describes
+            // rubble or airborne panels. Clip only the pieces crossing the view.
+            bool bRefresh = Block.bPoseDirty;
+            for (FPiece& Piece : Block.Pieces)
+            {
+                const FVector A = Piece.Pose.InverseTransformPositionNoScale(Eye);
+                const FVector B = Piece.Pose.InverseTransformPositionNoScale(Ground);
+                const FVector Extent = Piece.Pose.GetScale3D() * 50. + FVector(Piece.bOccluded ? 30. : 18.);
+                const bool bHit = FMath::LineBoxIntersection(FBox(-Extent, Extent), A, B, B - A);
+                bRefresh |= Piece.bOccluded != bHit;
+                Piece.bOccluded = bHit;
+            }
+            if (bRefresh) RenderBlock(Block);
+            Block.bPoseDirty = false;
+            continue;
+        }
+        const FBox Box = Block.bHidden ? Block.Bounds.ExpandBy(35.) : Block.Bounds;
+        const bool bCovered = FMath::LineBoxIntersection(Box, Eye, Ground, Ground - Eye);
         if (Block.bHidden == bCovered) continue;
         Block.bHidden = bCovered;
-        for (const FPiece& Piece : Block.Pieces)
+        RenderBlock(Block);
+    }
+}
+
+void AStormStreet::RenderBlock(const FBlock& Block)
+{
+    // Visibility never writes to the simulation pose. Preserve a cutaway footprint
+    // under the funnel so a hidden building doesn't become an empty lot.
+    for (int32 I = 0; I < Block.Pieces.Num(); ++I)
+    {
+        const FPiece& Piece = Block.Pieces[I];
+        FTransform Pose = Piece.Pose;
+        const bool bDisabled = (Block.bSupportsOnly && !bInCrossing) ||
+            (Block.StrapStart != INDEX_NONE && I >= Block.StrapStart && !bReinforced);
+        if (bDisabled || (Block.Stage > 0 ? Piece.bOccluded : Block.bHidden))
         {
-            FTransform Pose = Piece.Original;
-            if (bCovered) Pose.AddToTranslation(FVector(0, 0, -Block.Bounds.Max.Z - 100.));
-            Piece.Mesh->UpdateInstanceTransform(Piece.Index, Pose, false, true, true);
+            const bool bFootprint = bInCrossing && !bDisabled && I == 0 && Block.ShopHeight > 0.;
+            Pose.SetTranslation(FVector(Piece.Original.GetLocation().X, Piece.Original.GetLocation().Y,
+                                        bFootprint ? 1. : -10000.));
+            Pose.SetScale3D(bFootprint ? Piece.Original.GetScale3D() * FVector(1, 1, .005) : FVector(.001));
+            Pose.SetRotation(FQuat::Identity);
+        }
+        Piece.Mesh->UpdateInstanceTransform(Piece.Index, Pose, false, true, true);
+    }
+}
+
+void AStormStreet::ConfigureDistrict(bool bCrossing, bool bStraps)
+{
+    bInCrossing = bCrossing;
+    bReinforced = bCrossing && bStraps;
+    FallenShops = ElevatorStage = DamageEvents = 0;
+    StressLabel.Reset();
+    SupportStress = StressFraction = 0;
+    for (FBlock& Block : Blocks)
+    {
+        if (!Block.Support && !Block.ShopHeight) continue;
+        Block.Stage = 0;
+        Block.Stress = Block.FallTime = Block.PeelTime = 0;
+        Block.bPoseDirty = false;
+        for (FPiece& Piece : Block.Pieces)
+        {
+            Piece.Pose = Piece.Original;
+            Piece.bOccluded = false;
+        }
+        RenderBlock(Block);
+    }
+}
+
+FVector AStormStreet::GetSupportTarget() const
+{
+    return Street::Supports[FMath::Min(ElevatorStage, 2)];
+}
+
+void AStormStreet::StepStructures(float Dt, const FVector& Ground, float Radius, float Power)
+{
+    // Dynamic pressure in Pa. The game uses a smooth edge and limits the rate
+    // of tearing so a glancing hit cannot skip straight through a structure.
+    auto Pressure = [Radius, Power](double Distance)
+    {
+        const float Wind = 84.f * Power * FMath::Max(0.f, 1.f - FMath::Square(float(Distance / Radius)));
+        return .6125f * Wind * Wind;
+    };
+    auto Accumulate = [Dt](float& Stress, float Excess, float Capacity)
+    {
+        const float Rate = Excess > 0 ? Excess / Capacity : -.22f;
+        Stress = FMath::Clamp(Stress + Rate * Dt, 0.f, 1.f);
+        return Stress >= 1.f;
+    };
+
+    double Nearest = Radius + 180.;
+    StressLabel.Reset();
+    StressFraction = 0.f;
+    const double DistanceToPier = FVector::Dist2D(Ground, GetSupportTarget());
+    if (ElevatorStage < 3)
+    {
+        constexpr float Resistance = .6125f * 61.f * 61.f;
+        const float Excess = Pressure(DistanceToPier) - Resistance;
+        if (Accumulate(SupportStress, Excess, 8.f * (.6125f * 84.f * 84.f - Resistance)))
+        {
+            ++ElevatorStage;
+            ++DamageEvents;
+            SupportStress = 0.f;
+        }
+        else if (DistanceToPier < Nearest)
+        {
+            StressLabel = Excess > 0 ? TEXT("SUPPORT") : TEXT("FOCUS CORE");
+            StressFraction = SupportStress;
+            Nearest = DistanceToPier;
         }
     }
+    for (FBlock& Block : Blocks)
+    {
+        if (Block.ShopHeight > 0. && Block.Stage < 2)
+        {
+            const double D = FVector::Dist2D(Ground, Block.Eave);
+            const bool bRoof = Block.Stage == 0;
+            const bool bStrapped = bRoof && bReinforced;
+            const float Excess = Pressure(D) - .6125f * 26.f * 26.f;
+            const float Capacity = bStrapped ? 1090.f : bRoof ? 420.f : 590.f;
+            if (Accumulate(Block.Stress, FMath::Min(Excess, 510.f), Capacity))
+            {
+                Block.Stress = 0;
+                ++Block.Stage;
+                ++DamageEvents;
+                if (Block.Stage == 2) ++FallenShops;
+            }
+            else if (D < Nearest)
+            {
+                StressLabel = bStrapped ? TEXT("ROOF STRAPS") : bRoof ? TEXT("ROOF") : TEXT("FRAME");
+                StressFraction = Block.Stress;
+                Nearest = D;
+            }
+        }
+        if (Block.Support && Block.Support <= ElevatorStage) Block.Stage = 2;
+        if (Block.Stage > 0) AnimateDamage(Block, Dt);
+    }
+}
+
+void AStormStreet::AnimateDamage(FBlock& Block, float Dt)
+{
+    const bool bFalling = Block.Stage == 2;
+    if (bFalling ? Block.FallTime >= 3.f : Block.PeelTime >= 2.5f) return;
+    Block.PeelTime += Dt;
+    if (bFalling) Block.FallTime += Dt;
+    for (int32 I = 0; I < Block.Pieces.Num(); ++I)
+    {
+        FPiece& Piece = Block.Pieces[I];
+        const FVector Initial = Piece.Original.GetTranslation();
+        const double Side = Initial.Y > 0 ? 1. : -1.;
+        const bool bPeel = Block.ShopHeight > 0 && Initial.Z >= Block.ShopHeight;
+        if (!bPeel && !bFalling) continue;
+        const double Time = FMath::Max(0., (bPeel ? Block.PeelTime : Block.FallTime) - .032 * (I % 6));
+        const double Rise = bPeel ? 410. + 40. * (I % 3) : 0.;
+        const double Drop = FMath::Max(0., Initial.Z - 16.);
+        const double Land = (Rise + FMath::Sqrt(Rise * Rise + 1960. * Drop)) / 980.;
+        const double T = FMath::Min(Time, Land);
+        const double Fraction = Land > 0 ? T / Land : 1.;
+        const double Direction = I % 2 ? -1. : 1.;
+        FVector P = Initial;
+        FVector Size = Piece.Original.GetScale3D();
+        if (bPeel)
+        {
+            P.Y -= Side * 660. * T;
+            P.X += Direction * 220. * T;
+            P.Z += Rise * T - 490. * T * T;
+            Piece.Pose.SetRotation(FRotator(0, Direction * 42. * Fraction,
+                Side * (135. * FMath::Sin(UE_DOUBLE_PI * Fraction) + 6. * Fraction)).Quaternion());
+        }
+        else
+        {
+            P.X += Direction * (50. + (I % 5) * 37.) * Fraction;
+            P.Y += Side * (I % 3 - 1) * 190. * Fraction;
+            const double Crush = FMath::Clamp(490. * T * T / FMath::Max(1., Drop), 0., 1.);
+            Size.Z *= 1. - .91 * Crush;
+            P.Z = FMath::Lerp(Initial.Z, Size.Z * 50. + 4. + (I % 7) * 8., Crush);
+            Piece.Pose.SetRotation(FRotator(Direction * Fraction * 5., Fraction * (I % 7 - 3) * 8., Side * Fraction * 5.).Quaternion());
+        }
+        Piece.Pose.SetTranslation(P);
+        Piece.Pose.SetScale3D(Size);
+    }
+    // Render once after all simulation substeps and the current camera move.
+    Block.bPoseDirty = true;
 }

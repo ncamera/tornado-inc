@@ -29,13 +29,20 @@ $expected = @('street and ready state', 'enter, forward and wheel input',
               'miss stays intact', 'first credit', 'turn, zoom and clock',
               'pause', 'resume input', 'expiry', 'restart', 'debris cannot score twice', 'restart',
               'challenge route', 'aerial pause', 'aerial expiry', 'aerial retry',
-              'escape input', 'retry input', 'second pause')
+              'escape input', 'retry input', 'second pause',
+              'select Crossing', 'shape and crawl', 'wide pressure', 'sweep victory and chain',
+              'chain expires', 'shelter detour', 'strapped return', 'fast shape upgrade', 'retry keeps defense',
+              'regular departure', 'short contact holds', 'wide cannot topple elevator', 'first pier', 'second pier', 'elevator victory',
+              'ordinary route and credit', 'early departure', 'extended chain', 'straps resist wind',
+              'fast sweep fails', 'frame rate sweep', 'missed objective')
 $actual = [regex]::Matches($log, 'StormCheck PASS ([^\r\n]+)') | ForEach-Object { $_.Groups[1].Value }
 if (($actual -join '|') -cne ($expected -join '|')) { throw "Unexpected checks $actual" }
-foreach ($name in 'Ready','Pursuit','MainStreet','Oblique','Aerial','Paused','Results','Impact','GoalMet','Obstruction','Pole') {
+$frames = 'Ready','Pursuit','MainStreet','Oblique','Aerial','Paused','Results','Impact','GoalMet','Obstruction','Pole',
+          'Crossing','Roof','Sweep','Upgrade','Supports','Loss'
+foreach ($name in $frames) {
     $frame = Get-Item -LiteralPath (Join-Path $profilePath "Saved/Screenshots/Windows/$name.png")
     if ($frame.Length -lt 1024) { throw "Empty screenshot $name" }
 }
 $settings = Get-Content -Raw -LiteralPath (Join-Path $profilePath 'Saved/Config/Windows/GameUserSettings.ini')
 if ($settings -notmatch 'Muted=True') { throw 'Mute setting did not persist in QA profile.' }
-Write-Output "Passed $($actual.Count) checks and captured eleven frames for inspection."
+Write-Output "Passed $($actual.Count) checks and captured $($frames.Count) frames for inspection."

@@ -91,7 +91,7 @@ void AStormVortex::BeginPlay()
     UVs.Reserve(4 * StormCloud::Count);
 }
 
-void AStormVortex::Animate(const FVector& Ground, float Radius, float Power, float Seconds, const FVector& Eye)
+void AStormVortex::Animate(const FVector& Ground, float Radius, float Seconds, const FVector& Eye)
 {
     using namespace StormCloud;
     SetActorLocation(Ground);
@@ -101,7 +101,8 @@ void AStormVortex::Animate(const FVector& Ground, float Radius, float Power, flo
     const FVector View = ToEye.GetSafeNormal(UE_SMALL_NUMBER, FVector::BackwardVector);
     const FVector Right = FVector::CrossProduct(View, FVector::UpVector).GetSafeNormal(UE_SMALL_NUMBER, FVector::RightVector);
     const FVector Up = FVector::CrossProduct(Right, View);
-    const float Time = Seconds * FMath::Sqrt(FMath::Max(.05f, Power));
+    const float Time = Seconds;
+    const float CoreRadius = 850.f + (Radius - 850.f) * .38f;
     FRandomStream Stream(1409);
     Parcels.Reset();
 
@@ -149,15 +150,16 @@ void AStormVortex::Animate(const FVector& Ground, float Radius, float Power, flo
             Row = bStrand ? 3 : Layer < .54f ? 0 : Layer < .86f ? 1 : 2;
         }
         const float Fade = FMath::SmoothStep(0.f, .085f, Life) * FMath::SmoothStep(0.f, .15f, 1.f - Life);
-        float Size = Radius * Fade * (Row == 2 || Row == 5 ? .42f + .75f * Sun : 1.f);
+        const float ParcelScale = bDebris || bDust ? Radius : CoreRadius;
+        float Size = ParcelScale * Fade * (Row == 2 || Row == 5 ? .42f + .75f * Sun : 1.f);
         const FVector Axis(.046f * H * FMath::Sin(.78f * Time - H),
             H * (-.12f + .075f * FMath::Cos(.52f * Time - .84f * H)), H);
-        const FVector Center = (Axis + Orbit * Radial) * Radius;
+        const FVector Center = (Axis + Orbit * Radial) * ParcelScale;
         // Looking down the funnel can put the upper circulation in the way.
         // Trim only the wisps crossing the sightline to the ground contact.
         if (H > .95f)
         {
-            const float Clearance = float(FVector::CrossProduct(Center, View).Size()) - .12f * Radius;
+            const float Clearance = float(FVector::CrossProduct(Center, View).Size()) - .12f * CoreRadius;
             const float Limit = FMath::Max(0.f, Clearance) / Length;
             Size = FMath::Lerp(Size, FMath::Min(Size, Limit), FMath::SmoothStep(.95f, 1.45f, H));
         }

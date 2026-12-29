@@ -7,6 +7,7 @@
 
 class AStormStreet;
 class AStormVortex;
+class AStormEvacuation;
 class USoundWaveProcedural;
 class UAudioComponent;
 
@@ -28,7 +29,7 @@ public:
     virtual void PlayerTick(float DeltaSeconds) override;
     virtual void CalcCamera(float DeltaTime, FMinimalViewInfo& OutResult) override;
 
-    float TimeLeft = 90.f;
+    float TimeLeft = 180.f;
     float LastHitAge = 10.f;
     float WindKph = 185.f;
     int32 Score = 0;
@@ -39,12 +40,33 @@ public:
     bool bSuspended = false;
     bool bFinished = false;
     bool bMuted = false;
+    bool bCrossing = true;
+    bool bWide = false;
+    bool bSlow = false;
+    bool bSecondVisit = false;
+    bool bRoofDefense = false;
+    int32 Upgrade = 0;
+    int32 Shops = 0;
+    int32 ElevatorStage = 0;
+    int32 Sheltered = 0;
+    int32 Passengers = 0;
+    int32 Waiting = 0;
+    float Shape = 0.f;
+    float ChainLeft = 0.f;
+    float Stress = 0.f;
+    FString StressLabel;
+    FString BusStatus;
+    FVector SupportTarget = FVector::ZeroVector;
+    FVector GetStormGround() const { return Ground; }
+    float GetStormYaw() const { return Orbit; }
 
 private:
     UPROPERTY()
     TObjectPtr<AStormStreet> Street;
     UPROPERTY()
     TObjectPtr<AStormVortex> Vortex;
+    UPROPERTY()
+    TObjectPtr<AStormEvacuation> Evacuation;
     UPROPERTY()
     TObjectPtr<USoundWaveProcedural> Sound;
     UPROPERTY()
@@ -59,11 +81,20 @@ private:
     float ZoomGoal = 0.f;
     float AnimationTime = 0.f;
     float ImpactAge = 10.f;
+    float FractureAge = 10.f;
+    float CollapseAge = 10.f;
+    int32 DamageEvents = 0;
     float Low = 0.f;
     float Mid = 0.f;
     float Air = 0.f;
     FRandomStream Noise{310};
     void StartRun();
+    void ShowMenu(bool bSelectCrossing);
+    void AdvanceDistrict(float Step);
+    void UpdateDistrictDisplay();
+    void CreditCollapse(int32 Points);
+    float RadiusCm() const { return 850.f + Shape * 1350.f; }
+    float PeakWind() const { return 84.f - Shape * 33.f; }
     void Simulate(float Dt, const FVector2D& Move);
     void FrameStorm(float Dt);
     void UpdateAudio();
@@ -72,6 +103,7 @@ private:
 
     void RunChecks();
     void QueueCheckInput();
+    void RunCrossingChecks();
     int32 CheckFrame = 0;
     int32 Failures = 0;
     bool bChecking = false;

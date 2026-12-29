@@ -17,6 +17,13 @@ public:
     AStormStreet();
     void Step(float Dt, const FVector& Ground, float Radius, float Power);
     void ResetStreet();
+    void ConfigureDistrict(bool bCrossing, bool bStraps);
+    int32 GetFallenShops() const { return FallenShops; }
+    int32 GetElevatorStage() const { return ElevatorStage; }
+    FVector GetSupportTarget() const;
+    FString GetStressLabel() const { return StressLabel; }
+    float GetStressFraction() const { return StressFraction; }
+    int32 GetDamageEvents() const { return DamageEvents; }
     void UpdateOcclusion(const FVector& Eye, const FVector& Ground);
     int32 GetBrokenCount() const { return BrokenCount; }
     int32 GetTargetCount() const { return Targets.Num(); }
@@ -30,6 +37,8 @@ private:
         UInstancedStaticMeshComponent* Mesh;
         int32 Index;
         FTransform Original;
+        FTransform Pose = Original;
+        bool bOccluded = false;
     };
 
     struct FBlock
@@ -37,6 +46,16 @@ private:
         FBox Bounds{ForceInit};
         TArray<FPiece> Pieces;
         bool bHidden = false;
+        FVector Eave = FVector::ZeroVector;
+        double ShopHeight = 0.;
+        int32 StrapStart = INDEX_NONE;
+        int32 Support = 0;
+        int32 Stage = 0;
+        float Stress = 0;
+        float FallTime = 0;
+        float PeelTime = 0;
+        bool bSupportsOnly = false;
+        bool bPoseDirty = false;
     };
 
     struct FTarget
@@ -70,6 +89,18 @@ private:
     TArray<FShard> Shards;
     FRandomStream Random{1337};
     int32 BrokenCount = 0;
+    bool bInCrossing = false;
+    bool bReinforced = false;
+    int32 FallenShops = 0;
+    int32 ElevatorStage = 0;
+    int32 DamageEvents = 0;
+    FString StressLabel;
+    float StressFraction = 0;
+    float SupportStress = 0;
+
+    void StepStructures(float Dt, const FVector& Ground, float Radius, float Power);
+    void RenderBlock(const FBlock& Block);
+    void AnimateDamage(FBlock& Block, float Dt);
 
     void Place(FVector Center, FVector Size, uint32 Color, FRotator Rotation = FRotator::ZeroRotator,
                int32 Shape = 0, TArray<FPiece>* Pieces = nullptr, bool bBreakable = false);
