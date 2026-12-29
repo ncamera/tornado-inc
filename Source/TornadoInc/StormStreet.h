@@ -24,7 +24,8 @@ public:
     const TArray<FStormEvent>& GetStepEvents() const { return StepEvents; }
     void ResetStreet();
     void ConfigureDistrict(bool bCrossing, bool bStraps);
-    int32 GetFallenShops() const { return FallenShops; }
+    int32 GetFallenShops() const { return FallenFronts.Num(); }
+    TConstArrayView<FVector> GetFallenFronts() const { return FallenFronts; }
     int32 GetElevatorStage() const { return ElevatorStage; }
     FVector GetSupportTarget() const;
     FString GetStressLabel() const { return StressLabel; }
@@ -123,7 +124,7 @@ private:
     int32 BrokenCount = 0;
     bool bInCrossing = false;
     bool bReinforced = false;
-    int32 FallenShops = 0;
+    TArray<FVector> FallenFronts;
     int32 ElevatorStage = 0;
     int32 DamageEvents = 0;
     FString StressLabel;

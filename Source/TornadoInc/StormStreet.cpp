@@ -1,5 +1,6 @@
 #include "StormStreet.h"
 #include "StormDressing.h"
+#include "StormRescueTypes.h"
 #include "StormWorkshop.h"
 #include "StormDebris.h"
 #include "Components/BoxComponent.h"
@@ -655,7 +656,8 @@ void AStormStreet::ConfigureDistrict(bool bCrossing, bool bStraps)
     RecentContacts.Reset();
     NextSupportStrain = 0.f;
     bReinforced = bCrossing && bStraps;
-    FallenShops = ElevatorStage = DamageEvents = 0;
+    FallenFronts.Reset();
+    ElevatorStage = DamageEvents = 0;
     StressLabel.Reset();
     SupportStress = StressFraction = 0;
     for (FBlock& Block : Blocks)
@@ -685,7 +687,7 @@ void AStormStreet::StepStructures(float Dt, const FVector& Ground, float Radius,
     // of tearing so a glancing hit cannot skip straight through a structure.
     auto Pressure = [Radius, Power](double Distance)
     {
-        const float Wind = 84.f * Power * FMath::Max(0.f, 1.f - FMath::Square(float(Distance / Radius)));
+        const float Wind = StormRoad::Speed(Distance, Radius, Power);
         return .6125f * Wind * Wind;
     };
     auto Accumulate = [Dt](float& Stress, float Excess, float Capacity)
@@ -740,7 +742,7 @@ void AStormStreet::StepStructures(float Dt, const FVector& Ground, float Radius,
                 Block.Stress = 0;
                 ++Block.Stage;
                 ++DamageEvents;
-                if (Block.Stage == 2) ++FallenShops;
+                if (Block.Stage == 2) FallenFronts.Add(Block.Eave);
             }
             else
             {

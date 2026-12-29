@@ -124,6 +124,7 @@ private:
     void QueueCheckInput();
     void RunCrossingChecks();
     void RunFeedbackChecks(float RealStep);
+    void RunRescueChecks(int32 Frame);
     void CheckMixer();
     void RunPhysicsChecks(float Dt);
     bool bPhysicsCheck = false;

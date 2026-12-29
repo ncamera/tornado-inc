@@ -107,7 +107,7 @@ namespace StormInstruments
             const bool Enabled[] = {Run.bReducedMotion, Run.bCaptions, Run.bHighContrast, Run.bLargeHUD};
             const int32 Levels[] = {Run.WindLevel, Run.DamageLevel, Run.RewardLevel};
             const float Left = X - 284.f;
-            Label(X, Y - 359.f, Run.bSuspended ? TEXT("PAUSED     /     P03.3") : TEXT("TORNADO INC     /     P03.3"), 16.f, Amber);
+            Label(X, Y - 359.f, Run.bSuspended ? TEXT("PAUSED     /     P03.4") : TEXT("TORNADO INC     /     P03.4"), 16.f, Amber);
             Label(X, Y - 300.f, TEXT("COMFORT & AUDIO"), 41.f, White, true, true, 568.f);
             Label(Left, Y - 235.f, TEXT("DISPLAY"), 14.f, Amber, false);
             Label(Left, Y + 50.f, Run.bMuted ? TEXT("VOLUME     /     MUTED") : TEXT("VOLUME"), 14.f, Amber, false);
@@ -147,7 +147,7 @@ namespace StormInstruments
         {
             const bool bChoice = Run.bFinished && !Run.bSecondVisit;
             const bool bWon = CrossingWon();
-            Label(X, Y - 304.f, Run.bReady ? TEXT("THE CROSSING     /     P03.3") :
+            Label(X, Y - 304.f, Run.bReady ? TEXT("THE CROSSING     /     P03.4") :
                   Run.bSecondVisit ? TEXT("THE CROSSING     /     VISIT 02") :
                   TEXT("THE CROSSING     /     VISIT 01"), 16.f, Amber);
             Label(X, Y - 240.f, Run.bReady ? TEXT("TORNADO INC") :
@@ -170,7 +170,7 @@ namespace StormInstruments
                 }
                 else
                 {
-                    Label(X, Y - 124.f, bWon ? FString::Printf(TEXT("%d sheltered    /    %d aboard    /    %d waiting"),
+                    Label(X, Y - 124.f, bWon ? FString::Printf(TEXT("%d sheltered    /    %d aboard    /    %d on foot"),
                           Run.Sheltered, Run.Passengers, Run.Waiting) :
                           TEXT("You needed 3 shops or all 3 elevator supports."), 16.f, Mist);
                 }
@@ -245,7 +245,7 @@ namespace StormInstruments
                 CrossingMenu(X, Y);
                 return;
             }
-            Label(X, Y - 240.f, TEXT("WIND TEST     /     P03.3"), 16.f, Amber);
+            Label(X, Y - 240.f, TEXT("WIND TEST     /     P03.4"), 16.f, Amber);
             const bool bWon = Run.Broken >= Challenge;
             const FString Heading = Run.bReady ? TEXT("TORNADO INC") :
                 Run.bSuspended ? TEXT("PAUSED") : bWon ? TEXT("GOAL MET") : TEXT("TIME UP");
@@ -409,7 +409,7 @@ namespace StormInstruments
 
             const float BusX = W - 233.f;
             Label(BusX, 38.f, Run.bMuted ? TEXT("EVACUATION    /    MUTED") : TEXT("EVACUATION"), 15.f, Amber);
-            Label(BusX, 72.f, FString::Printf(TEXT("%d waiting    %d aboard    %d sheltered"),
+            Label(BusX, 72.f, FString::Printf(TEXT("%d on foot    %d aboard    %d sheltered"),
                   Run.Waiting, Run.Passengers, Run.Sheltered), 16.f, White, true, false, 395.f);
             Label(BusX, 105.f, Run.BusStatus, 15.f, Mist);
 

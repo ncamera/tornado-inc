@@ -243,11 +243,11 @@ void AStormController::RunCrossingChecks()
     {
         RecordCheck(FString::Printf(TEXT("Sweep shops=%d score=%d chain=%d"), Shops, Score, Chain));
         Verify(Shops >= 3 && Chain >= 2 && Score > Shops * 1000 + Broken * 100, TEXT("sweep victory and chain"));
-        Ground = FVector(8500, 0, 0);
+        Ground = FVector(8500, -3600, 0);
         Hold(11.f);
         Verify(Chain == 0, TEXT("chain expires"));
         Hold(55.f);
-        Verify(Evacuation->IsRerouted() && Sheltered == 12 && Passengers + Waiting == 0, TEXT("shelter detour"));
+        Verify(!Evacuation->IsRerouted() && Sheltered == 12 && Passengers + Waiting == 0, TEXT("west sweep cover"));
         TimeLeft = .01f;
         Hold(.1f);
     }
@@ -345,7 +345,7 @@ void AStormController::RunCrossingChecks()
                 Counts = Current;
             }
             bMatch &= Shops == Reference && Shops >= 3 && Current == Counts &&
-                Waiting > 0 && Passengers > 0 && Waiting + Sheltered + Passengers == 12;
+                Sheltered == 12 && Waiting == 0 && Passengers == 0;
         }
         Verify(bMatch, TEXT("frame rate sweep"));
         StartRun();
@@ -629,11 +629,224 @@ void AStormController::RunFeedbackChecks(float RealStep)
         if (bMuted != bPreviousMute) ToggleMute();
         AudioElapsed = 0.f;
     }
-    if (Frame == 1761) CheckFrame = 1984;
+    if (Frame > 1761 && Frame < 1985) RunRescueChecks(Frame);
     if (Frame == 1987) RecordCheck(FString::Printf(TEXT("StormCheck complete failures=%d"), Failures));
     if (Frame >= 1995)
     {
         RecordCheck(TEXT("StormCheck FAIL quit input"));
         UKismetSystemLibrary::QuitGame(this, this, EQuitPreference::Quit, false);
+    }
+}
+
+// Exercise the same driver and individual movement with a controlled hazard at each decision.
+// The rendered checks below also use the live street and player wind, including real collapse.
+void AStormController::RunRescueChecks(int32 Frame)
+{
+    using Journey = EStormJourney;
+    auto Verify = [this](bool bPass, const TCHAR* Name)
+    {
+        if (!bPass) ++Failures;
+        RecordCheck(FString::Printf(TEXT("StormCheck %s %s"), bPass ? TEXT("PASS") : TEXT("FAIL"), Name));
+    };
+    auto Capture = [](const TCHAR* Name)
+    {
+        FScreenshotRequest::RequestScreenshot(FPaths::Combine(FPaths::ScreenShotDir(), FString(Name) + TEXT(".png")), true, false);
+    };
+    auto Count = [](const FStormRescue& Trip, Journey State)
+    {
+        int32 Total = 0;
+        for (const auto& Person : Trip.People) Total += Person.State == State;
+        return Total;
+    };
+    const auto& Live = Evacuation->GetTrip();
+    if (Frame == 1762)
+    {
+        FStormRescue Model;
+        constexpr float Step = 1.f / 90.f;
+        auto Drive = [&](int32 Steps, const FStormHazards& Danger)
+        {
+            for (int32 I = 0; I < Steps; ++I) Model.Step(Step, Danger);
+        };
+        auto CompleteTrip = [&](const FStormHazards& Danger, bool bBypass)
+        {
+            Model.Reset(false);
+            int32 Boarded = 0, Exited = 0, Safe = 0;
+            bool bCorrect = true;
+            for (int32 I = 0; I < 90 * 90; ++I)
+            {
+                const FStormRescue Prior = Model;
+                Model.Step(Step, Danger);
+                bCorrect &= FVector::Dist2D(Model.Coach.Position, Prior.Coach.Position) < 12.;
+                for (int32 Id = 0; Id < StormRoad::Population; ++Id)
+                {
+                    const auto& Before = Prior.People[Id];
+                    const auto& After = Model.People[Id];
+                    if (Before.State == After.State) continue;
+                    if (After.State == Journey::Aboard)
+                    {
+                        ++Boarded;
+                        bCorrect &= Before.State == Journey::Boarding && Model.Coach.Open > .9f &&
+                            Model.Coach.Speed == 0 && FVector::Dist2D(Before.Feet, Model.Coach.Entrance()) < 20.;
+                    }
+                    if (After.State == Journey::Exiting)
+                    {
+                        ++Exited;
+                        bCorrect &= Before.State == Journey::Aboard && Model.Coach.Open > .9f &&
+                            Model.Coach.Speed == 0 && FVector::Dist2D(After.Feet, Model.Coach.Entrance()) < 20.;
+                    }
+                    if (After.State == Journey::Sheltered)
+                    {
+                        ++Safe;
+                        bCorrect &= Before.State == Journey::Exiting && FVector::Dist2D(After.Feet, StormRoad::Refuge) < 150.;
+                    }
+                }
+            }
+            RecordCheck(FString::Printf(TEXT("Bus bypass=%d boarded=%d exited=%d safe=%d"),
+                int32(Model.Coach.bDetour), Boarded, Exited, Safe));
+            return bCorrect && Boarded == 12 && Exited == 12 && Safe == 12 &&
+                Count(Model, Journey::Sheltered) == 12 && Model.Coach.bDetour == bBypass;
+        };
+        const FVector Remote[] = {{3780, -1230, 0}}, East[] = {{3780, 1230, 0}}, West[] = {{-3780, 1230, 0}};
+        const auto Road = [](TConstArrayView<FVector> Fallen)
+        {
+            return FStormHazards{FVector::ZeroVector, 0, 0, Fallen};
+        };
+        Verify(CompleteTrip({}, false), TEXT("safe journeys"));
+        Verify(CompleteTrip(Road(Remote), false), TEXT("opposite frontage"));
+        Verify(CompleteTrip(Road(East), true), TEXT("southern bypass"));
+
+        Model.Reset(false);
+        for (int32 I = 0; I < 60 * 90 && Model.Coach.Position.X < 0; ++I) Model.Step(Step, {});
+        Drive(900, Road(East));
+        Verify(Model.bCommitted && Model.Coach.bBlocked && !Model.Coach.bDetour &&
+            Model.Coach.Speed == 0 && Model.Coach.Position.X + 460 < Model.BarrierX &&
+            Model.BarrierX <= East[0].X && Count(Model, Journey::Aboard) == 12, TEXT("late road closure"));
+
+        Model.Reset(false);
+        Drive(14 * 90, {});
+        const double Start = Model.Coach.Distance;
+        for (int32 I = 0; I < 180; ++I) Model.Step(Step, {Model.Coach.Position, 300, 1, {}});
+        const double Held = Model.Coach.Distance;
+        Drive(45, {});
+        const bool bBraked = Start > 0 && Held > Start && Model.Coach.bWindHold &&
+            Model.Coach.Distance == Held && !Count(Model, Journey::Aboard);
+        Drive(135, {});
+        Verify(bBraked && !Model.Coach.bWindHold && Model.Coach.Distance > Held &&
+            Model.Coach.Distance < Held + 500, TEXT("gust recovery"));
+
+        Model.Reset(false);
+        Drive(6 * 90, Road(West));
+        bool bSeparated = true;
+        for (int32 Id = 0; Id < 12; ++Id)
+        {
+            const auto& P = Model.People[Id];
+            bSeparated &= Id < 6 ? P.State == Journey::Sheltered && FVector::Dist2D(P.Feet, StormRoad::Cellar(0)) < 80.
+                                  : P.State == Journey::Waiting;
+        }
+        Verify(bSeparated, TEXT("threatened stop"));
+
+        Model.Reset(true);
+        Drive(7 * 90, {});
+        const int32 Aboard = Count(Model, Journey::Aboard);
+        Drive(6 * 90, {Model.Coach.Entrance(), 850, 1, {}});
+        Verify(Aboard > 0 && Aboard < 6 && Count(Model, Journey::Aboard) == Aboard &&
+            Count(Model, Journey::Sheltered) == 6 - Aboard && Count(Model, Journey::Waiting) == 6,
+            TEXT("boarding interruption"));
+
+        Model.Reset(false);
+        for (int32 I = 0; I < 80 * 90 && Model.Coach.Position.Y < StormRoad::Refuge.Y - .01; ++I)
+            Model.Step(Step, {});
+        const FStormHazards DoorWind{{7000, 2011, 0}, 850, 1, {}};
+        Drive(180, DoorWind);
+        Drive(45, {});
+        const bool bWaiting = Model.Coach.bWindHold && Count(Model, Journey::Aboard) == 12;
+        Drive(18 * 90, {});
+        Verify(bWaiting && Count(Model, Journey::Sheltered) == 12, TEXT("arrival door wind"));
+
+        ShowMenu(true);
+        StartRun();
+        Ground = FVector(-4950, -760, 0);
+        Orbit = -57.f;
+        Simulate(18.f, FVector2D::ZeroVector);
+    }
+    constexpr float Dt = 1.f / 60.f;
+    if (Frame == 1790)
+    {
+        Verify(Passengers > 0 && Passengers < 6 && Waiting + Passengers == 12 &&
+            Live.Coach.Open > .9f && Live.Coach.Speed == 0, TEXT("boarding in district"));
+        Capture(TEXT("Boarding"));
+    }
+    if (Frame == 1812)
+    {
+        Capture(TEXT("BusClose"));
+        const auto Before = Live;
+        bSuspended = true;
+        Simulate(1.f, FVector2D::ZeroVector);
+        Verify(Before.Elapsed == Live.Elapsed && Before.Coach.Position == Live.Coach.Position &&
+            Before.People[3].Feet == Live.People[3].Feet, TEXT("evacuation pause"));
+        bSuspended = false;
+        ZoomGoal = 1.f;
+    }
+    if (Frame == 1843)
+    {
+        FStormRescue Control;
+        Control.Reset(false);
+        // Repeat the approach without a camera, matching the live controller's substeps.
+        auto SimulateControl = [&](float Remaining)
+        {
+            while (Remaining > 0.f)
+            {
+                const float Step = FMath::Min(Remaining, 1.f / 90.f);
+                Control.Step(Step, {Ground, RadiusCm(), PeakWind() / 84.f, {}});
+                Remaining -= Step;
+            }
+        };
+        SimulateControl(18.f);
+        for (int32 I = 1762; I < Frame; ++I) SimulateControl(Dt);
+        bool bSame = Control.Coach.Position.Equals(Live.Coach.Position, .01) && Control.Elapsed == Live.Elapsed;
+        for (int32 Id = 0; Id < StormRoad::Population; ++Id)
+            bSame &= Live.People[Id].State == Control.People[Id].State &&
+                Live.People[Id].Feet.Equals(Control.People[Id].Feet, .01);
+        Verify(Zoom > .3f && Live.Elapsed > 19. && bSame, TEXT("evacuation zoom"));
+        StartRun();
+        Ground = FVector(-4100, 170, 0);
+        Orbit = 196.f;
+    }
+    if (Frame == 1880) Capture(TEXT("RunToCover"));
+    if (Frame == 1904)
+    {
+        Simulate(5.f, FVector2D::ZeroVector);
+        Verify(Sheltered == 6 && Waiting == 6 && !Passengers, TEXT("cellar arrivals"));
+        StartRun();
+        Ground = FVector(3780, 1230, 0);
+        Simulate(4.f, FVector2D::ZeroVector);
+        Ground = FVector(1300, 2350, 0);
+        Zoom = ZoomGoal = .86f;
+        for (int32 I = 0; I < 90 && !Live.bCommitted; ++I) Simulate(.5f, FVector2D::ZeroVector);
+    }
+    if (Frame == 1935) Capture(TEXT("ShelterRoute"));
+    if (Frame == 1940) Simulate(11.f, FVector2D::ZeroVector);
+    if (Frame == 1978)
+    {
+        Capture(TEXT("Bypass"));
+        Verify(Shops == 1 && Live.Coach.bDetour && Passengers == 12 && Live.Coach.Position.Y > 3600.,
+            TEXT("district bypass"));
+    }
+    if (Frame == 1983)
+    {
+        StartRun();
+        Verify(!Live.bCommitted && !Live.Coach.bDetour && Live.BarrierX == 0 &&
+            Live.Elapsed == 0 && !Passengers && !Sheltered && Waiting == 12 &&
+            Street->GetFallenFronts().IsEmpty(), TEXT("evacuation reset"));
+    }
+    Simulate(Dt, FVector2D::ZeroVector);
+    FrameStorm(Dt);
+    // Inspect the boarding side without hiding the bus behind the player vortex.
+    if (Frame > 1790 && Frame <= 1812)
+    {
+        Eye = FVector(-3620, 1120, 217);
+        const FVector DoorFocus(-3940, 795, 119);
+        ViewAngles = (DoorFocus - Eye).Rotation();
+        Street->UpdateOcclusion(Eye, DoorFocus);
     }
 }

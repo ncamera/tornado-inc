@@ -2,7 +2,7 @@
 
 Steer a tornado through a world that rebuilds against your last attack. Pull back from a collapsing roof to pick your next route while the clock keeps running.
 
-**P03.3 · Workshop debris.** This Windows prototype hands curling steel sheets and timber trusses to Unreal's Chaos solver. Wind can redirect pieces after release. The image below is concept art.
+**P03.4 · The evacuation route.** Twelve residents now move between two stops, a school bus and local shelters. The driver reacts to the wind and to where buildings fall. The image below is concept art.
 
 ![The Crossing, close pursuit](concepts/the-crossing.png)
 
@@ -28,8 +28,11 @@ Try these routes before the three minutes run out.
 - **Workshop.** Follow the double yellow line toward the second shop on the right. Stop alongside its red siding, switch to wide wind with F and watch the steel curl away from the roof. Steer toward the curb while the sheets are airborne, then zoom out to watch the exposed frame collapse. Try a second run from a different angle. The 24 sheets and seven trusses can collide with each other, the road and standing storefronts. Impacts produce sounds and captions without extra points.
 - **Three shops.** Tap F for a wide circulation. Hold Shift while steering slowly along the street. Listen for the roof coming off and hold the wind over the exposed frame. A second collapse within ten seconds increases the reward. Keep going for up to triple points.
 - **Grain elevator.** Follow the support marker east past the shops. Focus the core with F if needed and hold it over each of the three supports. Watch the stress gauge. A quick pass gives the structure time to recover.
+- **Evacuation.** Stay near the starting point in focused mode to watch the first pickup. On retry, travel down the center line in focused mode. Beyond the big junction, turn right into an eastern storefront and hold there until its frame falls. Move clear and zoom out. Watch the driver turn onto the longer southern route.
 
-The bus has two stops and a shelter. A collapse before it reaches the junction forces a detour. After the first result, press 1 for quicker shape changes or 2 for a longer chain window. The town responds with stronger roof attachments or an earlier evacuation. Retrying preserves the visit's conditions. Returning to the title starts a fresh pair of visits.
+A dangerous gust can stop the bus until the road clears. At a threatened stop, people on foot run to the green entrance on their sidewalk. A closure ahead after the last turnoff strands passengers. The evacuation tally is separate from the destruction score.
+
+After the first result, press 1 for quicker shape changes or 2 for a longer chain window. The town responds with stronger roof attachments or an earlier evacuation. Retrying preserves the visit's conditions. Returning to the title starts a fresh pair of visits.
 
 ## Play Wind Test
 

@@ -223,7 +223,7 @@ void AStormController::AdvanceDistrict(float Step)
     if (ElevatorStage < 3 && Street->GetElevatorStage() == 3) CreditCollapse(4000);
     ElevatorStage = Street->GetElevatorStage();
     if (bUndecided && (Shops >= 3 || ElevatorStage == 3)) bRoofDefense = Shops >= 3;
-    Evacuation->Step(Step, Shops > 0);
+    Evacuation->Step(Step, {Ground, RadiusCm(), PeakWind() / 84.f, Street->GetFallenFronts()});
 }
 
 void AStormController::CreditCollapse(int32 Points)
