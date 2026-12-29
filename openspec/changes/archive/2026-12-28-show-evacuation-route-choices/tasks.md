@@ -8,4 +8,4 @@
 
 - [x] 2.1 Verify paired journeys with normal and comfort settings. Check motion, occlusion, timing, distinct frames, zoom, scores and passenger arrival.
 - [x] 2.2 Resolve independent review findings, rerun packaged regression, isolation, audio, performance and offline checks.
-- [ ] 2.3 Package the reviewed checkpoint, verify its final path, announce and archive the evidence.
+- [x] 2.3 Package the reviewed checkpoint, verify its final path, announce and archive the evidence.
