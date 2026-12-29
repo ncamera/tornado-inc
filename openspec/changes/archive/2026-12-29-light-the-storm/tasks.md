@@ -10,4 +10,4 @@
 
 - [x] 2.1 Resolve independent review, compare the previous and current route against the concept, tune and retest.
 - [x] 2.2 Run regression, audio, resolution, isolation, offline and repeated performance tests. Record timing coverage.
-- [ ] 2.3 Publish the reviewed checkpoint from a new folder, verify its launch, notify the player and archive evidence.
+- [x] 2.3 Publish the reviewed checkpoint from a new folder, verify its launch, notify the player and archive evidence.
