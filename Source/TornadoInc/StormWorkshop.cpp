@@ -1,4 +1,6 @@
 #include "StormWorkshop.h"
+#include "StormDebris.h"
+#include "StormDebrisTypes.h"
 
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
@@ -8,10 +10,31 @@
 namespace Workshop
 {
     constexpr int32 Columns = 12, Across = 24, Along = 24;
+    constexpr int32 TrussCount = 7;
     constexpr double Width = 156., Run = 954., Drop = 238.5, Ridge = 808.;
     constexpr uint32 Oxide = 0x9b4232, Barn = 0x80342b, Chalk = 0xe1ceaa, Cedar = 0xbe8952;
     constexpr uint32 Oak = 0x8d5c38, Iron = 0x333839, Glass = 0x344349, Tin = 0xb4b5b1;
     constexpr uint32 Strap = 0xf1a641;
+
+    // Sample the relative exposure of each eave at the start of the tear.
+    // The live wind field takes over from this initial impulse at release.
+    struct FPeelLoad
+    {
+        double Pressure;
+        double Yield;
+        FVector Flow;
+
+        FPeelLoad(int32 Id, const FVector& Origin)
+        {
+            const double Side = Id < Columns ? -1. : 1.;
+            const FVector Offset = Origin - FVector((Id % Columns - 5.5) * Width, Side * Run, 0.);
+            Pressure = FMath::Max(0., 1. - Offset.SizeSquared2D() / FMath::Square(3200.));
+            // Uneven seam stiffness leaves some sheets creased and others nearly flat.
+            Yield = .5 + .5 * FMath::Sin(2.39 * Id + 1.23);
+            const FVector In = Offset.GetSafeNormal2D();
+            Flow = (In * .4 + FVector(In.Y, -In.X, 0.)) * Pressure;
+        }
+    };
 
     FLinearColor Color(uint32 RGB)
     {
@@ -31,8 +54,10 @@ namespace Workshop
 
 AStormWorkshop::AStormWorkshop()
 {
-    PrimaryActorTick.bCanEverTick = false;
+    PrimaryActorTick.bCanEverTick = true;
+    PrimaryActorTick.TickGroup = TG_PostPhysics;
     SetRootComponent(CreateDefaultSubobject<USceneComponent>(TEXT("Garage")));
+    Debris = CreateDefaultSubobject<UStormDebris>(TEXT("PhysicalFragments"));
 }
 
 void AStormWorkshop::BeginPlay()
@@ -135,22 +160,29 @@ void AStormWorkshop::BeginPlay()
     }
 
     // Clear-span king-post trusses. Each lower chord rests on two posts.
+    Trusses.SetNum(TrussCount);
     for (int32 Bay = -3; Bay <= 3; ++Bay)
     {
         const double X = Bay * 295.;
+        const int32 Start = Members.Num();
+        FTruss& Truss = Trusses[Bay + 3];
         for (int32 S : {-1, 1})
         {
             Group = S < 0 ? ESection::Front : ESection::Rear;
             if (S > 0 || Bay == 0 || FMath::Abs(Bay) == 3) Box({X, S * 865., 224}, {26, 26, 448}, Oak);
             Group = ESection::Truss;
             Beam({X, 0, 781}, {X, S * 948., 544}, 22, Cedar);
+            Truss.Chords.Add(Members.Num() - 1);
             Beam({X, 0, 520}, {X, S * 444., 670}, 18, Oak);
             Beam({X, S * 444., 670}, {X, S * 630., 520}, 15, Cedar);
             Box({X, S * 858., 533}, {29, 92, 49}, Iron);
         }
         Box({X, 0, 520}, {22, 1770, 24}, Cedar);
+        Truss.Chords.Add(Members.Num() - 1);
         Box({X, 0, 648}, {20, 20, 256}, Oak);
         Box({X, 0, 535}, {27, 82, 47}, Iron);
+        for (int32 I = Start; I < Members.Num(); ++I)
+            if (Members[I].Section == ESection::Truss) Members[I].Truss = Bay + 3;
     }
     Group = ESection::Rail;
     for (int32 I = -4; I <= 4; ++I)
@@ -166,6 +198,104 @@ void AStormWorkshop::BeginPlay()
         Sheets.Add(FSheet{Skin});
     }
     BendRoof(0.f);
+}
+
+void AStormWorkshop::SetPhysical(bool bEnabled)
+{
+    if (bPhysical == bEnabled) return;
+    ResetWorkshop();
+    bPhysical = bEnabled;
+}
+
+void AStormWorkshop::ResetWorkshop()
+{
+    Debris->ResetBodies();
+    for (FSheet& Panel : Sheets)
+    {
+        if (Panel.bReleased) Panel.Skin->SetRelativeTransform(FTransform::Identity);
+        Panel.bReleased = false;
+    }
+    for (FTruss& Truss : Trusses)
+    {
+        Truss.bReleased = Truss.bMoved = false;
+        Truss.Motion = FTransform::Identity;
+    }
+    if (LastPeel != 0.f) BendRoof(0.f);
+    DropFrame(0.f);
+    bUpdateMembers = bUpdateView = true;
+}
+
+void AStormWorkshop::ReleaseSheet(int32 Id, const TArray<FVector>& Vertices)
+{
+    using namespace Workshop;
+    FSheet& Panel = Sheets[Id];
+    Panel.bReleased = true;
+    // Sample more densely around the bend than along the straight edges.
+    // Average a crest and its adjacent troughs to recover the neutral surface.
+    constexpr int32 Stations[] = {0, 5, 8, 11, 14, 17, 24};
+    constexpr int32 Segments = UE_ARRAY_COUNT(Stations) - 1;
+    static_assert(Stations[Segments] == Along && Across == 24);
+    auto Seam = [&](int32 Row)
+    {
+        const int32 At = Row * (Across + 1) + Across / 2;
+        return Vertices[At] * .5 + (Vertices[At - 2] + Vertices[At + 2]) * .25;
+    };
+    Panel.Pivot = FVector::ZeroVector;
+    for (int32 V = 0; V < Along; ++V) Panel.Pivot += (Seam(V) + Seam(V + 1)) * (.5 / Along);
+    TArray<FStormShapeBox> Boxes;
+    Boxes.Reserve(Segments);
+    for (int32 I = 0; I < Segments; ++I)
+    {
+        const FVector A = Seam(Stations[I]);
+        const FVector B = Seam(Stations[I + 1]);
+        const FVector Mid = Seam((Stations[I] + Stations[I + 1]) / 2);
+        const FVector Segment = B - A;
+        const FVector Axis = Segment.GetSafeNormal();
+        const FVector Gap = I == 0 ? Axis * 12. : FVector::ZeroVector;
+        // Split the chord error equally across the inner and outer silhouette.
+        const FVector Sag = (Mid - A) - Axis * FVector::DotProduct(Axis, Mid - A);
+        Boxes.Add({(A + Gap + B + Sag) * .5 - Panel.Pivot, FVector(Width - 12., (Segment - Gap).Size(), 16.),
+                   FRotationMatrix::MakeFromXY(FVector::ForwardVector, Segment).ToQuat()});
+    }
+    const double Side = Id < Columns ? -1. : 1.;
+    const FPeelLoad Load(Id, PeelOrigin);
+    // Broad, flatter strips catch more lift. More tightly curled strips roll
+    // end over end as they unload. The crosswind twists them off their lanes.
+    const double Lift = (1. - Load.Yield) * (1. + Load.Pressure);
+    const double Burst = FMath::Sin(Id * 1.43);
+    const FVector Velocity = Load.Flow * 315. + FVector(115. * FMath::Sin(Id * 4.1),
+        Side * (750. + 213. * Burst + 105. * Load.Pressure), 375. + 246. * Lift + 104. * Burst);
+    const FVector Spin(Side * (1.34 - 3.85 * Load.Yield), .65 * Load.Flow.X + .46 * FMath::Sin(Id * .83),
+                       .88 * FMath::Cos(Id * 1.5) - Side * .58 * Load.Flow.X);
+    const FTransform& Town = GetActorTransform();
+    Debris->Release(Id, FTransform(Panel.Pivot) * Town, Boxes, Town.TransformVectorNoScale(Velocity),
+                    Town.TransformVectorNoScale(Spin));
+}
+
+void AStormWorkshop::ReleaseTruss(int32 Bay)
+{
+    FTruss& Truss = Trusses[Bay];
+    Truss.bReleased = true;
+    // Derive collision and pivot directly from the two rafters and lower chord.
+    Truss.Pivot = FVector::ZeroVector;
+    double Weight = 0.;
+    TArray<FStormShapeBox> Boxes;
+    Boxes.Reserve(Truss.Chords.Num());
+    for (int32 Index : Truss.Chords)
+    {
+        const FTransform& Part = Members[Index].Rest;
+        const FVector Size = Part.GetScale3D() * 100.;
+        const double Volume = Size.X * Size.Y * Size.Z;
+        Truss.Pivot += Part.GetTranslation() * Volume;
+        Weight += Volume;
+        Boxes.Add({Part.GetTranslation(), Size, Part.GetRotation()});
+    }
+    Truss.Pivot /= Weight;
+    for (FStormShapeBox& Box : Boxes) Box.Center -= Truss.Pivot;
+    const FTransform& Town = GetActorTransform();
+    Debris->Release(Sheets.Num() + Bay, FTransform(Truss.Pivot) * Town, Boxes,
+                    Town.TransformVectorNoScale(FVector((Bay - 3) * 17., -44., -40.)),
+                    Town.TransformVectorNoScale(FVector(.08 * FMath::Sin(Bay * 2.), Bay < 3 ? 1.1 : -1.1, 0.)));
 }
 
 void AStormWorkshop::BendRoof(float Seconds)
@@ -187,18 +317,28 @@ void AStormWorkshop::BendRoof(float Seconds)
     for (int32 I = 0; I < Sheets.Num(); ++I)
     {
         FSheet& Panel = Sheets[I];
+        if (Panel.bReleased)
+        {
+            ++Released;
+            continue;
+        }
         const int32 Lane = I % Columns;
         const double Side = I < Columns ? -1. : 1.;
         const double Start = Lane * .021 + (Side > 0 ? .15 : 0.);
         const double Hinge = FMath::SmoothStep(0., .75, Seconds - Start);
         const double Air = FMath::Max(0., Seconds - Start - .75);
         if (Air > 0.) ++Released;
-        const double Degrees = Hinge * (125. + 12. * FMath::Sin(I * 2.1));
+        const FPeelLoad Load(I, PeelOrigin);
+        const double Degrees = Hinge * (bPhysical ? 27. + 81. * Load.Yield + 16. * Load.Pressure :
+                                         125. + 12. * FMath::Sin(I * 2.1));
+        const double Roll = bPhysical ? Hinge * (4. + (1. - Load.Yield) * (12. + 19. * Load.Pressure)) : 0.;
         if (I == 0 && Air == 0.) FirstFold = float(Degrees);
         const double Launch = 360. + (I * 7 % 9) * 25.;
         const double Height = Ridge - 14. - 3. * (I % 6);
         const double Land = (Launch + FMath::Sqrt(Launch * Launch + 1960. * Height)) / 980.;
-        const double T = FMath::Min(Air, Land);
+        // The QA reference follows the previous trajectory. Physical panels
+        // instead freeze at release even if this step straddled the handoff.
+        const double T = bPhysical ? 0. : FMath::Min(Air, Land);
         const double Travel = T / Land;
         const double Relax = FMath::SmoothStep(0., 1., Travel);
         const double Speed = 749. + 105. * FMath::Sin(I * 1.43);
@@ -215,12 +355,15 @@ void AStormWorkshop::BendRoof(float Seconds)
         for (int32 U = 0; U <= Across; ++U)
         {
             const double X = double(U) / Across;
+            // Tension evens out the diagonal as the last fastener lets go,
+            // so a single rigid cross-section follows the full panel width.
+            const double Bias = bPhysical ? FMath::Lerp(X, .5, Hinge) : X;
             FVector Seam((X - .5) * Width, 0, 0);
             for (int32 V = 0; V <= Along; ++V)
             {
                 const double Distance = (V - .5) / Along;
-                const double Curl = FMath::SmoothStep(.78 - Hinge * .74 + X * .12, 1.04 - Hinge * .36, Distance);
-                const double Angle = FMath::Lerp(-Slope + FMath::DegreesToRadians(Degrees) * Curl,
+                const double Curl = FMath::SmoothStep(.78 - Hinge * .74 + Bias * .12, 1.04 - Hinge * .36, Distance);
+                const double Angle = FMath::Lerp(-Slope + FMath::DegreesToRadians(Roll + Degrees * Curl),
                                                   .035 * FMath::Sin(Distance * 11. + I), Relax);
                 double Sin, Cos;
                 FMath::SinCos(&Sin, &Cos, Angle);
@@ -252,14 +395,21 @@ void AStormWorkshop::BendRoof(float Seconds)
         }
         if (bCreate) Panel.Skin->CreateMeshSection(0, Vertices, Faces, Normals, UVs, {}, Tangents, false);
         else Panel.Skin->UpdateMeshSection(0, Vertices, Normals, {}, {}, Tangents);
+        if (bPhysical && Air > 0.) ReleaseSheet(I, Vertices);
     }
 }
 
 void AStormWorkshop::DropFrame(float Seconds)
 {
     LastFall = Seconds;
+    if (bPhysical && Seconds > 0.f)
+    {
+        for (int32 I = 0; I < Trusses.Num(); ++I)
+            if (!Trusses[I].bReleased && Seconds >= .04 * I) ReleaseTruss(I);
+    }
     for (FMember& Part : Members)
     {
+        if (Part.Truss != INDEX_NONE && Trusses[Part.Truss].bReleased) continue;
         Part.Pose = Part.Rest;
         if (Part.Section == ESection::Slab || Seconds <= 0) continue;
         const FVector P = Part.Rest.GetTranslation();
@@ -300,32 +450,74 @@ void AStormWorkshop::DropFrame(float Seconds)
 void AStormWorkshop::UpdateWorkshop(int32 Stage, float PeelTime, float FallTime, bool bStraps,
                                     const FVector& Eye, const FVector& Ground)
 {
-    const float Peel = Stage >= 1 ? FMath::Min(PeelTime, 3.9f) : 0.f;
+    const float Peel = Stage >= 1 ? FMath::Min(PeelTime, bPhysical ? 1.15f : 3.9f) : 0.f;
     const float Fall = Stage >= 2 ? FMath::Min(FallTime, 1.8f) : 0.f;
+    if (Peel < LastPeel || Fall < LastFall) ResetWorkshop();
+    if (LastPeel == 0.f && Peel > 0.f) PeelOrigin = GetActorTransform().InverseTransformPosition(Ground);
+    bUpdateView |= LastPeel != Peel || bStrapped != bStraps;
+    bUpdateMembers |= LastFall != Fall;
     if (LastPeel != Peel) BendRoof(Peel);
-    const bool bMoved = LastFall != Fall;
-    if (bMoved) DropFrame(Fall);
-
+    if (LastFall != Fall) DropFrame(Fall);
     const FVector From = GetActorTransform().InverseTransformPosition(Eye);
     const FVector To = GetActorTransform().InverseTransformPosition(Ground);
-    for (const FSheet& Panel : Sheets)
+    bUpdateView |= !From.Equals(ViewFrom) || !To.Equals(ViewTo);
+    ViewFrom = From;
+    ViewTo = To;
+    bStrapped = bStraps;
+}
+
+void AStormWorkshop::Tick(float DeltaSeconds)
+{
+    Super::Tick(DeltaSeconds);
+    // Keep the vertex and instance data in their original workshop coordinates.
+    // After the solver runs, apply only the change from each release pose.
+    const FTransform& Town = GetActorTransform();
+    auto Moved = [&](int32 Id, const FVector& Pivot, FTransform& Motion)
     {
+        FTransform World;
+        if (!Debris->Pose(Id, World)) return false;
+        const FTransform Next = FTransform(-Pivot) * World.GetRelativeTransform(Town);
+        if (Motion.Equals(Next, 1.e-6)) return false;
+        Motion = Next;
+        return true;
+    };
+    for (int32 I = 0; I < Sheets.Num(); ++I)
+    {
+        const FSheet& Panel = Sheets[I];
+        FTransform Motion = Panel.Skin->GetRelativeTransform();
+        const bool bMoved = Panel.bReleased && Moved(I, Panel.Pivot, Motion);
+        if (bMoved) Panel.Skin->SetRelativeTransform(Motion);
+        if (!bMoved && !bUpdateView) continue;
+        const FVector A = Motion.InverseTransformPositionNoScale(ViewFrom);
+        const FVector B = Motion.InverseTransformPositionNoScale(ViewTo);
         const FBox Bounds = Panel.Bounds.ExpandBy(Panel.Skin->IsVisible() ? 16. : 30.);
-        const bool bHide = FMath::LineBoxIntersection(Bounds, From, To, To - From);
+        const bool bHide = FMath::LineBoxIntersection(Bounds, A, B, B - A);
         if (bHide == Panel.Skin->IsVisible()) Panel.Skin->SetVisibility(!bHide);
     }
+    bool bMovingTruss = false;
+    for (int32 I = 0; I < Trusses.Num(); ++I)
+    {
+        FTruss& Truss = Trusses[I];
+        Truss.bMoved = Truss.bReleased && Moved(Sheets.Num() + I, Truss.Pivot, Truss.Motion);
+        bMovingTruss |= Truss.bMoved;
+    }
+    if (!bMovingTruss && !bUpdateView && !bUpdateMembers) return;
 
     // Keep the floor as a footprint and clip only the members in front of the eye.
     const FBox Envelope(FVector(-1000, -1580, -100), FVector(1000, 1580, 950));
-    const bool bNear = FMath::LineBoxIntersection(Envelope, From, To, To - From);
+    const bool bNear = FMath::LineBoxIntersection(Envelope, ViewFrom, ViewTo, ViewTo - ViewFrom);
     TSet<UInstancedStaticMeshComponent*> Dirty;
     for (FMember& Part : Members)
     {
-        bool bHide = Part.bStrap && !bStraps;
-        if (!bHide && bNear && Part.Section != ESection::Slab)
+        const bool bDetached = Part.Truss != INDEX_NONE && Trusses[Part.Truss].bReleased;
+        const bool bMoved = bDetached ? Trusses[Part.Truss].bMoved : bUpdateMembers;
+        if (!bMoved && !bUpdateView) continue;
+        if (bDetached && bMoved) Part.Pose = Part.Rest * Trusses[Part.Truss].Motion;
+        bool bHide = Part.bStrap && !bStrapped;
+        if (!bHide && (bNear || bDetached) && Part.Section != ESection::Slab)
         {
-            const FVector A = Part.Pose.InverseTransformPositionNoScale(From);
-            const FVector B = Part.Pose.InverseTransformPositionNoScale(To);
+            const FVector A = Part.Pose.InverseTransformPositionNoScale(ViewFrom);
+            const FVector B = Part.Pose.InverseTransformPositionNoScale(ViewTo);
             const FVector Half = Part.Pose.GetScale3D() * 50. + FVector(Part.bHidden ? 34. : 19.);
             bHide = FMath::LineBoxIntersection(FBox(-Half, Half), A, B, B - A);
         }
@@ -336,4 +528,5 @@ void AStormWorkshop::UpdateWorkshop(int32 Stage, float PeelTime, float FallTime,
         Dirty.Add(Part.Batch);
     }
     for (auto* Batch : Dirty) Batch->MarkRenderStateDirty();
+    bUpdateMembers = bUpdateView = false;
 }

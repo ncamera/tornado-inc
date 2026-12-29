@@ -10,6 +10,7 @@ class UMaterialInterface;
 class UStaticMesh;
 class AStormWorkshop;
 class AStormDressing;
+class UBoxComponent;
 
 UCLASS()
 class TORNADOINC_API AStormStreet : public AActor
@@ -66,6 +67,8 @@ private:
         bool bSupportsOnly = false;
         bool bPoseDirty = false;
         bool bWorkshop = false;
+        TArray<UBoxComponent*> Obstacles;
+        bool bCollapsedProxy = false;
     };
 
     struct FTarget
@@ -128,6 +131,7 @@ private:
     float SupportStress = 0;
     float NextSupportStrain = 0;
     TArray<FStormEvent> StepEvents;
+    TArray<FStormEvent> ContactBuffer;
     TArray<FRecentContact> RecentContacts;
 
     void Chatter(float Stress, float Excess, float& Next, const FVector& Location);
@@ -139,6 +143,8 @@ private:
     void Place(FVector Center, FVector Size, uint32 Color, FRotator Rotation = FRotator::ZeroRotator,
                int32 Shape = 0, TArray<FPiece>* Pieces = nullptr, bool bBreakable = false);
     void BuildRoads();
+    UBoxComponent* Obstacle(FVector Position, FVector Size, bool bFloor);
+    void UpdateObstacles(FBlock& Block);
     void BuildShop(double X, double Y, double Width, double Height, uint32 Color, bool bWorkshop);
     void BuildOutskirts();
     void BuildTarget(double X, double Y, bool bBarrel);

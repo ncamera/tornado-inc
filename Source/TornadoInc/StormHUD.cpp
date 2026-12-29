@@ -107,7 +107,7 @@ namespace StormInstruments
             const bool Enabled[] = {Run.bReducedMotion, Run.bCaptions, Run.bHighContrast, Run.bLargeHUD};
             const int32 Levels[] = {Run.WindLevel, Run.DamageLevel, Run.RewardLevel};
             const float Left = X - 284.f;
-            Label(X, Y - 359.f, Run.bSuspended ? TEXT("PAUSED     /     P03.2") : TEXT("TORNADO INC     /     P03.2"), 16.f, Amber);
+            Label(X, Y - 359.f, Run.bSuspended ? TEXT("PAUSED     /     P03.3") : TEXT("TORNADO INC     /     P03.3"), 16.f, Amber);
             Label(X, Y - 300.f, TEXT("COMFORT & AUDIO"), 41.f, White, true, true, 568.f);
             Label(Left, Y - 235.f, TEXT("DISPLAY"), 14.f, Amber, false);
             Label(Left, Y + 50.f, Run.bMuted ? TEXT("VOLUME     /     MUTED") : TEXT("VOLUME"), 14.f, Amber, false);
@@ -147,7 +147,7 @@ namespace StormInstruments
         {
             const bool bChoice = Run.bFinished && !Run.bSecondVisit;
             const bool bWon = CrossingWon();
-            Label(X, Y - 304.f, Run.bReady ? TEXT("THE CROSSING     /     P03.2") :
+            Label(X, Y - 304.f, Run.bReady ? TEXT("THE CROSSING     /     P03.3") :
                   Run.bSecondVisit ? TEXT("THE CROSSING     /     VISIT 02") :
                   TEXT("THE CROSSING     /     VISIT 01"), 16.f, Amber);
             Label(X, Y - 240.f, Run.bReady ? TEXT("TORNADO INC") :
@@ -245,7 +245,7 @@ namespace StormInstruments
                 CrossingMenu(X, Y);
                 return;
             }
-            Label(X, Y - 240.f, TEXT("WIND TEST     /     P03.2"), 16.f, Amber);
+            Label(X, Y - 240.f, TEXT("WIND TEST     /     P03.3"), 16.f, Amber);
             const bool bWon = Run.Broken >= Challenge;
             const FString Heading = Run.bReady ? TEXT("TORNADO INC") :
                 Run.bSuspended ? TEXT("PAUSED") : bWon ? TEXT("GOAL MET") : TEXT("TIME UP");

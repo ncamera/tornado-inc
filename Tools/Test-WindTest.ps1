@@ -13,7 +13,7 @@ if (!(Test-Path -LiteralPath "$binaries/TornadoInc-Win64-Shipping.exe" -PathType
     (Test-Path -LiteralPath "$binaries/TornadoInc.exe")) {
     throw 'Refusing to launch an unverified or Development package. Rebuild as Shipping.'
 }
-if ($exe.VersionInfo.ProductName -cne 'Tornado Inc QA v2') {
+if ($exe.VersionInfo.ProductName -cne 'Tornado Inc QA v3') {
     throw 'This package needs a different version of the QA launcher. Use the test script from its own revision.'
 }
 $profilePath = Join-Path ([IO.Path]::GetFullPath($Profiles)) ([guid]::NewGuid().ToString('N'))

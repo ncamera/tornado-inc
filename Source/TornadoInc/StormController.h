@@ -125,6 +125,36 @@ private:
     void RunCrossingChecks();
     void RunFeedbackChecks(float RealStep);
     void CheckMixer();
+    void RunPhysicsChecks(float Dt);
+    bool bPhysicsCheck = false;
+    bool bComparePhysics = false;
+    struct FReplay
+    {
+        int32 Trial = -1;
+        int32 Frame = 0;
+        float Elapsed = 0.f;
+        float Warmup = 0.f;
+        float Paused = 0.f;
+        float ProbeTime = 0.f;
+        bool bProbe = false;
+        bool bFinishedTrial = false;
+        bool bStandingTested = false;
+        double Stamp = 0.;
+        double Memory = 0.;
+        bool bPhysical = true;
+        bool bPausedOnce = false;
+        bool bMoved = false;
+        bool bLift = false;
+        bool bRubble = false;
+        bool bAir = false;
+        bool bZoomed = false;
+        int32 PreviousMetal = 0;
+        int32 PreviousTimber = 0;
+        TMap<int32, FTransform> Held;
+        FString Report;
+        FString Csv;
+    };
+    FReplay Replay;
     bool bAudioCheck = false;
     bool bResumeCheck = false;
     bool bPreviousMute = false;

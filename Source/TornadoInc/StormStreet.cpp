@@ -1,6 +1,8 @@
 #include "StormStreet.h"
 #include "StormDressing.h"
 #include "StormWorkshop.h"
+#include "StormDebris.h"
+#include "Components/BoxComponent.h"
 #include "Engine/World.h"
 
 #include "Components/DirectionalLightComponent.h"
@@ -181,13 +183,44 @@ void AStormStreet::BeginPlay()
     ConfigureDistrict(false, false);
 }
 
+UBoxComponent* AStormStreet::Obstacle(FVector Position, FVector Size, bool bFloor)
+{
+    // Collision belongs to the town, never to a temporarily hidden render batch.
+    UBoxComponent* Body = NewObject<UBoxComponent>(this);
+    AddInstanceComponent(Body);
+    Body->SetupAttachment(RootComponent);
+    Body->SetRelativeLocation(Position);
+    Body->InitBoxExtent(Size * .5);
+    Body->SetCanEverAffectNavigation(false);
+    Body->SetGenerateOverlapEvents(false);
+    Body->SetCollisionEnabled(ECollisionEnabled::PhysicsOnly);
+    Body->SetCollisionObjectType(ECC_WorldStatic);
+    Body->SetCollisionResponseToAllChannels(ECR_Ignore);
+    Body->SetCollisionResponseToChannel(ECC_PhysicsBody, ECR_Block);
+    Body->ComponentTags.Add(bFloor ? TEXT("StormFloor") : TEXT("StormWall"));
+    Body->RegisterComponent();
+    return Body;
+}
+
+void AStormStreet::UpdateObstacles(FBlock& Block)
+{
+    // Remove the standing envelope as the frame falls. Re-enable on retry.
+    const bool bCollapsed = Block.Stage == 2;
+    if (bCollapsed == Block.bCollapsedProxy) return;
+    Block.bCollapsedProxy = bCollapsed;
+    for (UBoxComponent* Body : Block.Obstacles)
+        Body->SetCollisionEnabled(bCollapsed ? ECollisionEnabled::NoCollision : ECollisionEnabled::PhysicsOnly);
+}
+
 void AStormStreet::BuildRoads()
 {
     using namespace Street;
+    Obstacle({0, 0, -68}, {400000, 400000, 100}, true);
     Place({0, 0, -218}, {400000, 400000, 400}, 0x796f4c);
     for (int32 X : {-7350, 0, 7350})
     {
         Place({double(X), 0, -10}, {1590, 39000, 18}, Asphalt);
+        Obstacle({double(X), 0, -25}, {1590, 39000, 48}, true);
         for (int32 I = -30; I <= 30; ++I)
         {
             if (FMath::Abs(I) > 1 && FMath::Abs(FMath::Abs(I) - 7) > 1)
@@ -198,6 +231,7 @@ void AStormStreet::BuildRoads()
     {
         const double Y = Row * 4210.;
         Place({0, Y, -9}, {63500, 1610, 18}, Asphalt);
+        Obstacle({0, Y, -22}, {63500, 1610, 44}, true);
         for (int32 Side : {-1, 1})
         {
             for (int32 Span : {-1, 1})
@@ -207,6 +241,7 @@ void AStormStreet::BuildRoads()
                 Place({X, Y + Side * 14., 1}, {5500, 11, 2}, Row == 0 ? 0xffc139 : Bone);
                 Place({X, Y + Side * 895., -2}, {5740, 190, 34}, 0xa9a394);
                 Place({X, Y + Side * 797., 4}, {5740, 24, 29}, Bone);
+                Obstacle({X, Y + Side * 887., -2}, {5740, 206, 34}, true);
                 if (Row == 0)
                 {
                     for (int32 Stripe = 0; Stripe < 6; ++Stripe)
@@ -226,6 +261,7 @@ void AStormStreet::BuildRoads()
             FBlock& Pole = Blocks.AddDefaulted_GetRef();
             Pole.Bounds = FBox(FVector(X - 12, Y - 94, -4), FVector(X + 12, Y + 94, 1036)).ExpandBy(60.);
             Place({X, Y, 516}, {24, 24, 1040}, Wood, {}, Drum, &Pole.Pieces);
+            Obstacle({X, Y, 516}, {22, 22, 1040}, false);
             Place({X, Y, 975}, {14, 188, 17}, Wood, {}, Box, &Pole.Pieces);
             for (int32 Wire : {-1, 1})
                 Place({X, Y + Wire * 73., 996}, {14, 14, 32}, Glass, {}, Drum, &Pole.Pieces);
@@ -260,9 +296,18 @@ void AStormStreet::BuildShop(double X, double Y, double Width, double Height, ui
     if (bWorkshop)
     {
         Block.bWorkshop = true;
+        Obstacle({X, Y, -10}, {1850, 1812, 26}, true);
+        for (int32 S : {-1, 1})
+        {
+            Block.Obstacles.Add(Obstacle({X + S * 912., Y, 254}, {16, 1800, 508}, false));
+            Block.Obstacles.Add(Obstacle({X, Y + S * 892., 254}, {1808, 16, 508}, false));
+        }
+        for (UBoxComponent* Wall : Block.Obstacles) Wall->ComponentTags.Add(TEXT("StormShop"));
         Workshop = GetWorld()->SpawnActor<AStormWorkshop>(FVector(X, Y, 0), FRotator::ZeroRotator);
         return;
     }
+    Block.Obstacles.Add(Obstacle({X, Y, Height * .5}, {Width, 1800, Height}, false));
+    Block.Obstacles.Last()->ComponentTags.Add(TEXT("StormShop"));
     auto Part = [&](double DX, double DY, double Z, FVector Dimensions, uint32 Finish, double Slope = 0.)
     {
         Place({X + DX, Y + Side * DY, Z}, Dimensions, Finish,
@@ -490,6 +535,9 @@ void AStormStreet::Step(float Dt, const FVector& Ground, float Radius, float Pow
             BreakTarget(Target, Ground, Power);
     }
 
+    ContactBuffer.Reset();
+    Workshop->GetDebris()->Drain(ContactBuffer);
+    for (const auto& Hit : ContactBuffer) Contact(Hit.Cue, Hit.Location, Hit.Strength * 1200.f);
     TSet<UInstancedStaticMeshComponent*> Changed;
     for (int32 I = Shards.Num() - 1; I >= 0; --I)
     {
@@ -525,7 +573,6 @@ void AStormStreet::Step(float Dt, const FVector& Ground, float Radius, float Pow
 
 void AStormStreet::ResetStreet()
 {
-    ConfigureDistrict(bInCrossing, bReinforced);
     Shards.Reset();
     BrokenCount = 0;
     Random.Initialize(1337);
@@ -544,6 +591,7 @@ void AStormStreet::UpdateOcclusion(const FVector& Eye, const FVector& Ground)
     Dressing->UpdateDressing(DistrictTime, Eye, Ground);
     for (FBlock& Block : Blocks)
     {
+        if (Block.ShopHeight > 0.) UpdateObstacles(Block);
         if (Block.bWorkshop)
         {
             Workshop->UpdateWorkshop(Block.Stage, Block.PeelTime, Block.FallTime, bReinforced, Eye, Ground);
@@ -600,6 +648,8 @@ void AStormStreet::RenderBlock(const FBlock& Block)
 void AStormStreet::ConfigureDistrict(bool bCrossing, bool bStraps)
 {
     bInCrossing = bCrossing;
+    Workshop->ResetWorkshop();
+    ContactBuffer.Reset();
     DistrictTime = 0.f;
     StepEvents.Reset();
     RecentContacts.Reset();
@@ -612,6 +662,7 @@ void AStormStreet::ConfigureDistrict(bool bCrossing, bool bStraps)
     {
         if (!Block.Support && !Block.ShopHeight) continue;
         Block.Stage = 0;
+        UpdateObstacles(Block);
         Block.NextStrain = Block.Stress = Block.FallTime = Block.PeelTime = 0;
         Block.bPoseDirty = false;
         for (FPiece& Piece : Block.Pieces)

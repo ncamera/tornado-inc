@@ -1,6 +1,8 @@
 #include "StormController.h"
 #include "StormHUD.h"
 #include "StormStreet.h"
+#include "StormWorkshop.h"
+#include "StormDebris.h"
 #include "StormVortex.h"
 #include "StormEvacuation.h"
 #include "Camera/CameraTypes.h"
@@ -40,6 +42,8 @@ void AStormController::BeginPlay()
         FParse::Value(FCommandLine::Get(), TEXT("UserDir="), TestDirectory) && !TestDirectory.IsEmpty();
     bAudioCheck = bChecking && FParse::Param(FCommandLine::Get(), TEXT("StormAudioCheck"));
     bResumeCheck = bChecking && FParse::Param(FCommandLine::Get(), TEXT("StormResumeCheck"));
+    bPhysicsCheck = bChecking && FParse::Param(FCommandLine::Get(), TEXT("StormPhysicsCheck"));
+    bComparePhysics = bPhysicsCheck && FParse::Param(FCommandLine::Get(), TEXT("StormCompare"));
     if (bResumeCheck) CheckFrame = 1999;
     UE_LOG(LogTemp, Display, TEXT("WindTest ready, %d targets, save directory %s"), TargetCount, *FPaths::ProjectSavedDir());
 }
@@ -81,9 +85,14 @@ void AStormController::StartRun()
 
 void AStormController::PlayerTick(float DeltaSeconds)
 {
-    if (bChecking) QueueCheckInput();
+    if (bChecking && !bPhysicsCheck) QueueCheckInput();
     Super::PlayerTick(DeltaSeconds);
     if (!Street || !Vortex) return;
+    if (bPhysicsCheck)
+    {
+        RunPhysicsChecks(DeltaSeconds);
+        return;
+    }
     if (bChecking)
     {
         if (CheckFrame >= 1479) RunFeedbackChecks(DeltaSeconds);
@@ -257,6 +266,8 @@ void AStormController::FrameStorm(float Dt)
     Eye = Ground + Heading.RotateVector(FVector(-FMath::Cos(Angle), Offset, FMath::Sin(Angle)) * Distance);
     ViewAngles = FRotator(-Tilt + FMath::Lerp(bCrossing ? 11. : 9., 3., Zoom), Orbit, 0);
     Street->UpdateOcclusion(Eye, Ground);
+    Street->GetWorkshop()->GetDebris()->Drive(Ground, RadiusCm(), PeakWind() / 84.f,
+        bSuspended || bFinished || bReady);
     Evacuation->UpdateOcclusion(Eye, Ground);
     Vortex->Animate(Ground, RadiusCm(), VisualTime, Eye, MotionBlend);
 }

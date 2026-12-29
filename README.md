@@ -2,7 +2,7 @@
 
 Steer a tornado through a world that rebuilds against your last attack. Pull back from a collapsing roof to pick your next route while the clock keeps running.
 
-**P03.2 · Storm feedback.** This Windows prototype adds directional audio, captions, motion controls and a persistent comfort panel to the playable workshop. The image below is concept art.
+**P03.3 · Workshop debris.** This Windows prototype hands curling steel sheets and timber trusses to Unreal's Chaos solver. Wind can redirect pieces after release. The image below is concept art.
 
 ![The Crossing, close pursuit](concepts/the-crossing.png)
 
@@ -25,7 +25,7 @@ Steer with WASD or the arrows. Turn the camera by dragging with the right mouse 
 
 Try these routes before the three minutes run out.
 
-- **Workshop.** Follow the double yellow line toward the second shop on the right. Stop alongside its red siding, switch to wide wind with F and watch the steel curl away from the roof. Pull back to see the exposed frame collapse. Panels follow shaped trajectories. They can overlap other objects until physical contacts are added.
+- **Workshop.** Follow the double yellow line toward the second shop on the right. Stop alongside its red siding, switch to wide wind with F and watch the steel curl away from the roof. Steer toward the curb while the sheets are airborne, then zoom out to watch the exposed frame collapse. Try a second run from a different angle. The 24 sheets and seven trusses can collide with each other, the road and standing storefronts. Impacts produce sounds and captions without extra points.
 - **Three shops.** Tap F for a wide circulation. Hold Shift while steering slowly along the street. Listen for the roof coming off and hold the wind over the exposed frame. A second collapse within ten seconds increases the reward. Keep going for up to triple points.
 - **Grain elevator.** Follow the support marker east past the shops. Focus the core with F if needed and hold it over each of the three supports. Watch the stress gauge. A quick pass gives the structure time to recover.
 
@@ -46,6 +46,7 @@ $stage = Join-Path $env:TEMP ("WindTest-" + [guid]::NewGuid())
 ./Tools/Build-WindTest.ps1 -EngineRoot $env:UE_ROOT -Archive $stage
 ./Tools/Test-WindTest.ps1 -Package "$stage/Windows"
 ./Tools/Test-WindTest.ps1 -Package "$stage/Windows" -Resolution 1920x1080 -Audio
+./Tools/Test-StormPhysics.ps1 -Package "$stage/Windows"
 ```
 
 The build script also runs the test once. Inspect the reported QA profile's screenshots and `Saved/WindTest.txt`. Each test launches the same Shipping build as the player with a disposable user directory. The root launcher uses Windows .NET Framework 4.x and keeps player settings in the checkpoint's `Player/Saved` directory. Keep all package files together and use a writable folder. Shipping excludes the Development trace listener. The game needs no inbound network access or firewall exceptions.
@@ -53,6 +54,10 @@ The build script also runs the test once. Inspect the reported QA profile's scre
 Tests sample TCP and UDP endpoints during packaged play and reject a candidate if they observe game sockets or miss the process. Sampling supplements the Shipping compile guard and can miss short-lived connections. The scripted checks include a repeatable close view of the workshop, a paused fold, overhead inspection and a return to the starting pose.
 
 The test relaunches the same QA profile to check settings. Supported test sizes are 1280x720, 1920x1080, 2560x1080 and 3840x2160. The optional audio test exercises real-time procedural playback at low output gain and writes the pre-output mix to `Saved/StormMix.pcm` inside the disposable profile. The file contains the game's own stereo effects at 24 kHz, signed 16-bit little-endian. It does not record the microphone or other applications.
+
+The physics test uses separate profiles for a functional run and a benchmark. It launches the same sample at a shop before and after collapse, pauses mid-flight, checks solver state and captures four views. The benchmark measures three pairs of 1080p runs. The control uses the workshop's previous analytical trajectories inside the same game. Inspect `Saved/Physics.txt`, `Physics.csv` and `PhysicsSummary.json` in the comparison profile. Pass `-FunctionalOnly` to skip the timed pairs. Use the scripts from the corresponding game revision for older packages.
+
+Collision approximations follow the major beams and the center seam of each strip. They can leave small gaps or clip edges. The bus, pedestrians and fallen sidings are not physical obstacles yet. Other shops and small props still use simplified motion.
 
 The four native material assets under `Content/Storm` are included in the repository. To regenerate them after changing the recipes in `StormMaterialsCommandlet.cpp`, build the editor module and run the commandlet from the repository root. This replaces those four graphs, including any manual edits. Generated package identifiers can vary.
 
