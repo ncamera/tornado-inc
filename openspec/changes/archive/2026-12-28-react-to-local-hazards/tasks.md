@@ -7,4 +7,4 @@
 ## 2. Delivery
 
 - [x] 2.1 Review the entire change independently, resolve findings, inspect close and aerial views and recheck offline play, physics and settings isolation.
-- [ ] 2.2 Publish a new immutable checkpoint, verify the final path, announce controls and limits and record evidence.
+- [x] 2.2 Publish a new immutable checkpoint, verify the final path, announce controls and limits and record evidence.
