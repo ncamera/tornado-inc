@@ -57,13 +57,20 @@ $stage = Join-Path $env:TEMP ("WindTest-" + [guid]::NewGuid())
 ./Tools/Test-StormPhysics.ps1 -Package "$stage/Windows"
 ```
 
-For a local silent gameplay recording, set `FFMPEG` to the path of a Windows FFmpeg executable with libx264. Use the v6 launcher from this revision. The recorder needs space for 360 full-size PNGs in a fresh profile. It prints the path to `Saved/Crossing.mp4` after checking the decoded frames.
+For a local silent gameplay recording, set `FFMPEG` to the path of a Windows FFmpeg executable with libx264. Use the v7 launcher from this revision. The recorder needs space for 360 full-size PNGs in a fresh profile. It prints the path to `Saved/Crossing.mp4` after checking the decoded frames.
 
 ```powershell
 ./Tools/Record-StormFootage.ps1 -Package "$stage/Windows" -FFmpeg $env:FFMPEG
 ```
 
 The 12-second replay steps the physical world at 60 Hz and records every other frame with the HUD visible. For the two full journeys, append `-Route Direct` or `-Route Detour`. Each film runs 84 seconds at 1280×720 and writes 2,520 PNG files before encoding. Choose a drive with space for several GB using `-Profiles`. Append `-Preview` to exercise the same controls in muted, high-contrast, reduced-motion mode without writing images. For timing comparisons, use the separate real-time physics runs.
+
+Use `-Route Circuit` to drive the storm from the waterfront down the center of the bridge. This silent 72-second film records 2,160 frames at 1280×720. Add `-Preview` to check the same camera path without recording. To measure The Divide, use the following commands separately with other builds and recordings idle. Each command runs three high-detail and three low-detail trials in a fresh profile.
+
+```powershell
+./Tools/Test-DividePerformance.ps1 -Package "$stage/Windows" -BenchmarkResolution 1920x1080
+./Tools/Test-DividePerformance.ps1 -Package "$stage/Windows" -BenchmarkResolution 3840x2160
+```
 
 The build script also runs the test once. Inspect the reported QA profile's screenshots and `Saved/WindTest.txt`. Each test launches the same Shipping build as the player with a disposable user directory. The root launcher uses Windows .NET Framework 4.x and keeps player settings in the checkpoint's `Player/Saved` directory. Keep all package files together and use a writable folder. Shipping excludes the Development trace listener. The game needs no inbound network access or firewall exceptions.
 

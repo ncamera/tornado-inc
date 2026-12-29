@@ -4,75 +4,13 @@
 #include "StormWorkshop.h"
 #include "DynamicRHI.h"
 #include "Engine/GameViewportClient.h"
-#include "GPUProfiler.h"
+#include "StormTimings.h"
 #include "HAL/IConsoleManager.h"
 #include "HAL/PlatformMemory.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "Misc/FileHelper.h"
-#include "RenderTimer.h"
 #include "RHI.h"
 #include "UnrealClient.h"
-
-// Keep the engine's own latest thread readings separate from delayed GPU
-// history. Arrival identifies the polling tick, never the source frame.
-struct FStormTimings
-{
-    struct FReading
-    {
-        int32 Trial;
-        bool bPhysical;
-        int32 Arrival;
-        const TCHAR* Stream;
-        int32 Sequence;
-        double Milliseconds;
-        bool bDisjoint;
-    };
-    TArray<FReading> Readings;
-    FRHIGPUFrameTimeHistory::FState History;
-    int32 DeviceSequence = 0;
-
-    FStormTimings() { Readings.Reserve(48000); }
-
-    void Poll(int32 Trial, bool bPhysical, int32 Arrival)
-    {
-        if (Arrival)
-        {
-            Readings.Add({Trial, bPhysical, Arrival, TEXT("Game"), Arrival,
-                FPlatformTime::ToMilliseconds(GGameThreadTime), false});
-            Readings.Add({Trial, bPhysical, Arrival, TEXT("Render"), Arrival,
-                FPlatformTime::ToMilliseconds(GRenderThreadTime), false});
-        }
-        else DeviceSequence = 0;
-
-        // Drain throughout warmup too, so a stale history overrun isn't
-        // counted against a new trial. A disjoint pop still has a valid value.
-        using EResult = FRHIGPUFrameTimeHistory::EResult;
-        uint64 Cycles = 0;
-        for (;;)
-        {
-            const EResult Result = History.PopFrameCycles(Cycles);
-            if (Result == EResult::Empty) break;
-            if (Arrival)
-                Readings.Add({Trial, bPhysical, Arrival, TEXT("GPU"), ++DeviceSequence,
-                    FPlatformTime::ToMilliseconds64(Cycles), Result == EResult::Disjoint});
-        }
-    }
-
-    bool Save() const
-    {
-        FString Csv = TEXT("Trial,Mode,ArrivalFrame,Stream,Sequence,Milliseconds,Disjoint\n");
-        Csv.Reserve(Readings.Num() * 50);
-        for (const FReading& R : Readings)
-        {
-            Csv.Appendf(TEXT("%d,%s,%d,%s,%d,"), R.Trial, R.bPhysical ? TEXT("Physics") : TEXT("Analytic"),
-                R.Arrival, R.Stream, R.Sequence);
-            if (R.Milliseconds > 0.) Csv.Appendf(TEXT("%.6f"), R.Milliseconds);
-            Csv.Appendf(TEXT(",%d\n"), R.bDisjoint ? 1 : 0);
-        }
-        return FFileHelper::SaveStringToFile(Csv, *(FPaths::ProjectSavedDir() / TEXT("PhysicsTiming.csv")),
-            FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
-    }
-};
 
 namespace WorkshopReplay
 {
@@ -138,6 +76,7 @@ void AStormController::RunPhysicsChecks(float Dt)
     {
         // Reverse the second pair to vary the order of warm and cold samples.
         ++Run.Trial;
+        if (Run.Timings) Run.Timings->BeginTrial();
         Run.bPhysical = !bComparePhysics || Run.Trial == 1 || Run.Trial == 2 || Run.Trial == 5;
         Workshop->SetPhysical(Run.bPhysical);
         StartRun();

@@ -92,9 +92,21 @@ namespace
         int RewardTotal = 0;
         bool Ordered = true;
         int ShuttersAtVictory = -1;
+        int FirstChannel = 0, MidChannel = 0, LastChannel = 0, Deadline = 0;
+        bool CorrectSurface = true;
         const auto Observe = [&](const FRun& State)
         {
             const FDamage& D = State.Damage;
+            if (D.TransferDeadline) Deadline = D.TransferDeadline;
+            if ((Id == ERoute::Bridge || Id == ERoute::Circuit) && OverWater(State.Ground))
+            {
+                if (!FirstChannel) FirstChannel = State.Tick;
+                if (!MidChannel && State.Ground.Y >= Channel(State.Ground.X)) MidChannel = State.Tick;
+                CorrectSurface &= (LastChannel == 0 || LastChannel + 1 == State.Tick) &&
+                    (Id == ERoute::Bridge ? OnBridge(State.Ground) && std::abs(State.Ground.X - Fork.X) < .01
+                                           : InRiver(State.Ground));
+                LastChannel = State.Tick;
+            }
             if (State.Tick == State.VictoryTick) ShuttersAtVictory = D.ShutterTicks;
             for (int I = 0; I < D.EventCount; ++I)
             {
@@ -110,6 +122,17 @@ namespace
         for (int I = 0; I < Route.Length(); ++I)
             World.Advance(Dt, Route.At(I), false, Observe);
         const auto& D = World.Damage;
+        if (Id == ERoute::Bridge || Id == ERoute::Circuit)
+        {
+            std::printf("%s channel=%d/%d/%d west=%d east=%d deadline=%d end=%d\n", Name,
+                FirstChannel, MidChannel, LastChannel, D.Structures[WestFeeder].FallTick,
+                D.Structures[EastFeeder].FallTick, Deadline, World.Tick);
+            Require(CorrectSurface && FirstChannel > D.Structures[WestFeeder].FallTick &&
+                FirstChannel < MidChannel && MidChannel < LastChannel && LastChannel < D.Structures[EastFeeder].FallTick &&
+                D.Structures[EastFeeder].FallTick < Deadline &&
+                Deadline == D.Structures[WestFeeder].FallTick + FDamage::TransferDuration,
+                "continuous crossing on the intended surface before transfer");
+        }
         Require(Ordered && RewardTotal == D.Score && Rewards == D.Warehouses + D.Wings +
             int(D.BridgeHazard) + int(D.Structures[EastFeeder].Stage == 2), "event order and one-shot rewards");
         std::printf("%-11s win=%6.3f score=%5d shutterAtWin=%d latched=%d warehouses=%d wings=%d "
@@ -128,6 +151,14 @@ namespace
         const auto Late = Play(ERoute::Late, "Late");
         const auto River = Play(ERoute::Waterfront, "Waterfront");
         const auto Circuit = Play(ERoute::Circuit, "Circuit");
+        const auto Deck = Play(ERoute::Bridge, "Bridge");
+        Require(Deck.VictoryTick == Circuit.VictoryTick && Deck.Damage.Score == 35000 &&
+            Deck.Damage.Reserve == EReserve::Locked && Deck.Damage.Wings == 2 &&
+            Deck.Damage.Structures[FirstWing + 1].FallTick > Circuit.Damage.Structures[FirstWing + 1].FallTick &&
+            Deck.Traffic.Sheltered() == 6 && Deck.Traffic.People(ECarState::Queued) == 66, "bridge circuit");
+        Require(Deck.Damage.Structures[0].FallTick == 477 && Deck.Damage.Structures[1].FallTick == 477 &&
+            Deck.Damage.Structures[WestFeeder].FallTick == 3206 && Deck.Damage.Structures[EastFeeder].FallTick == 5144 &&
+            Deck.Damage.Structures[FirstWing + 1].FallTick == 8265, "bridge presentation cues");
         Require(Circuit.VictoryTick == River.VictoryTick && Circuit.Damage.Warehouses == 8 &&
             Circuit.Damage.Wings == 2 && Circuit.Damage.Reserve == EReserve::Locked &&
             Circuit.Damage.Score > River.Damage.Score + Direct.Damage.Score &&

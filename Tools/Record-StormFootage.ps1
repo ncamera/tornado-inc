@@ -5,23 +5,24 @@ param(
     [Parameter(Mandatory)][string]$Package,
     [string]$FFmpeg,
     [string]$Profiles = (Join-Path ([IO.Path]::GetTempPath()) 'TornadoIncQA'),
-    [ValidateSet('Crossing', 'Direct', 'Detour')][string]$Route = 'Crossing',
+    [ValidateSet('Crossing', 'Direct', 'Detour', 'Circuit')][string]$Route = 'Crossing',
     [switch]$Preview
 )
 $ErrorActionPreference = 'Stop'
 
 # Canonical names must match the launcher's case-sensitive QA allowlist.
 $Route = switch ($Route) {
+    'Circuit' { 'Circuit' }
     'Direct' { 'Direct' }
     'Detour' { 'Detour' }
     'Crossing' { 'Crossing' }
 }
 $journey = $Route -ne 'Crossing'
-if ($Preview -and !$journey) { throw 'Preview requires the Direct or Detour route.' }
+if ($Preview -and !$journey) { throw 'Preview requires a journey or circuit route.' }
 $mode = if ($journey) { "-Check$Route" } else { '-CheckFootage' }
 if ($Preview) { $mode += 'Preview' }
 $resolution = if ($journey) { '1280x720' } else { '1920x1080' }
-$duration = if ($journey) { 84 } else { 12 }
+$duration = if ($Route -eq 'Circuit') { 72 } elseif ($journey) { 84 } else { 12 }
 $timeout = if ($journey) { 900 } else { 300 }
 $ticks = $duration * 60
 $frameCount = if ($Preview) { 0 } else { $duration * 30 }
@@ -123,8 +124,8 @@ function Test-StormDecode([string[]]$Lines) {
 $exe = Get-Item -LiteralPath (Join-Path $Package 'TornadoInc.exe')
 $binaries = Join-Path $exe.DirectoryName 'TornadoInc/Binaries/Win64'
 if (!(Test-Path -LiteralPath "$binaries/TornadoInc-Win64-Shipping.exe" -PathType Leaf) -or
-    (Test-Path -LiteralPath "$binaries/TornadoInc.exe") -or $exe.VersionInfo.ProductName -cne 'Tornado Inc QA v6') {
-    throw 'A verified Shipping package with the Tornado Inc QA v6 launcher is required.'
+    (Test-Path -LiteralPath "$binaries/TornadoInc.exe") -or $exe.VersionInfo.ProductName -cne 'Tornado Inc QA v7') {
+    throw 'A verified Shipping package with the Tornado Inc QA v7 launcher is required.'
 }
 $gamePath = (Get-Item -LiteralPath "$binaries/TornadoInc-Win64-Shipping.exe").FullName
 if (!$Preview) {

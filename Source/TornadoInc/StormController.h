@@ -149,6 +149,7 @@ private:
     float RadiusCm() const { return 850.f + Shape * 1350.f; }
     float PeakWind() const { return 84.f - Shape * 33.f; }
     void Simulate(float Dt, const FVector2D& Move);
+    void AdvanceStormView(float Dt);
     void FrameStorm(float Dt);
     void UpdateAudio();
     void ReadControls(float Dt);
@@ -157,6 +158,13 @@ private:
     void RunChecks();
     void QueueCheckInput();
     bool bRiverCheck = false;
+    bool bCircuitFilm = false;
+    bool bRiverBenchmark = false;
+    TSharedPtr<struct FDivideBenchmark> RiverBenchmark;
+    void AdvanceBridgeInput();
+    void DriveBridgeFrame();
+    void BenchmarkRiver();
+    void RecordCircuit(float Dt);
     bool bReferencePass = false;
     TSharedPtr<struct FDivideParity> RiverParity;
     void QueueRiverInput();
@@ -183,6 +191,11 @@ private:
         int32 Tick = 0;
         int32 Captures = 0;
         int32 AerialTicks = 0;
+        int32 NearTicks = 0;
+        int32 DeckTicks = 0;
+        int32 TransitionMask = 0;
+        bool bCenter = false;
+        bool bCrossed = true;
         double PreviousRange = 0.;
         double PeakRatio = 1.;
         bool bFraming = true;

@@ -50,6 +50,12 @@ Record a 72-second full circuit with the packaged player camera. Advance the eng
 
 Use a separate uncaptured run for performance. Compare three alternating runs at each quality setting with native resolution and an uncapped frame rate. Replay identical scripted steering and zoom, using two 120 Hz model ticks per displayed frame. Sample a warehouse collapse and the river crossing with transfer in progress. Exclude loading, staging jumps, resets and warmup from measurement. Report observed wall time per frame, game and render timings, delayed GPU readings, memory and simulation tick range. Treat the previous district's workshop workload as context, since it has different geometry and destruction. Capture elapsed time includes screenshot encoding and is unsuitable for frame budgets.
 
+### Drive on the deck
+
+The straight path connecting the two feeders crosses at X = 50. The roadbed occupies X = 53 through 67. Keep that path as a regression case for water spray and add an explicit bridge route via (60, 58) and (60, 218). Require midchannel deck contact and both feeder failures within the original deadline. Compare both settings and zoom patterns through expiry. A time window alone would accept a shortcut over water.
+
+Use the same on-deck drive in the 72-second film and uncaptured benchmark. Sample the 2–6, 25–36 and 41–45 second intervals to include the first paired collapse, west outage, crossing and loss of the reserve. Advance the control stream one tick at a time so a drive ending between rendered frames retains its exact duration. Time the completed intervals on the next tick. Keep delayed GPU timing samples separate from the wall clock.
+
 ## Risks / Trade-offs
 
 A fast victory could make the second half of the timer meaningless. Test score incentives to cross after winning. The waterfront victory leaves enough time for an optional complete circuit. Require a control replay that wins on the waterfront, continues to take both feeders before transfer, then defeats the protected yard. Compare its score with stopping on either bank. Keep rewards tied to physical sites. A single early mistake should change the next decision while leaving a recovery route. At low detail preserve circuit state, road closures, visual danger cues and headlights. Retain an offline fallback to earlier checkpoints if the new district fails verification. Report missing coverage and concept gaps before delivery.

@@ -16,11 +16,25 @@
 #include "Misc/FileHelper.h"
 #include "UnrealClient.h"
 
+namespace
+{
+    // Four 72-second drives at five presentation samples per second.
+    // The first pass also holds a four-frame pause during the transfer.
+    constexpr int FramesPerDrive = 360;
+    constexpr int LastReplay = 90 + 4 * FramesPerDrive + 4;
+
+    bool CheckReflectionRays()
+    {
+        FVector2D Hit;
+        const FVector Observer(-21234, 9600, 24271);
+        return ADivideRiver::Project(Observer, FVector(6000, 13400, 900), Hit) &&
+            Hit.Equals(FVector2D(5026, 13264), 2.) && !ADivideRiver::Project(Observer, FVector(6000, 4800, 1000), Hit);
+    }
+}
+
 void UDivideCheckSession::Write(const FString& Message)
 {
-    FFileHelper::SaveStringToFile(TEXT("DivideCheck ") + Message + TEXT("\n"),
-        *(FPaths::ProjectSavedDir() / TEXT("DivideCheck.txt")),
-        FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM, &IFileManager::Get(), FILEWRITE_Append);
+    Report += TEXT("DivideCheck ") + Message + TEXT("\n");
 }
 
 void UDivideCheckSession::Expect(const TCHAR* Name, bool bPassed)
@@ -57,10 +71,10 @@ void AStormController::QueueRiverInput()
         Key(84, EKeys::R);
         Key(239, EKeys::Escape);
         Key(243, EKeys::Escape);
-        Key(845, EKeys::R);
-        Key(922, EKeys::G);
-        Key(930, EKeys::Tab);
-        Key(935, EKeys::Tab);
+        Key(LastReplay + 121, EKeys::R);
+        Key(LastReplay + 198, EKeys::G);
+        Key(LastReplay + 206, EKeys::Tab);
+        Key(LastReplay + 211, EKeys::Tab);
         break;
     default:
         Key(24, EKeys::Enter);
@@ -80,6 +94,8 @@ void AStormController::RunRiverChecks()
     auto Finish = [&]()
     {
         Test.Write(FString::Printf(TEXT("complete failures=%d"), Test.Errors));
+        FFileHelper::SaveStringToFile(Test.Report, *(FPaths::ProjectSavedDir() / TEXT("DivideCheck.txt")),
+            FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
         UKismetSystemLibrary::QuitGame(this, this, EQuitPreference::Quit, false);
     };
     constexpr float Dt = .05f;
@@ -144,6 +160,7 @@ void AStormController::RunRiverChecks()
         }
     }
     const auto& D = RiverRun.Damage;
+    const bool bPreviouslyContinuous = Test.bContinuous;
     float DisplayStep = Dt;
     auto DriveTo = [&](Divide::ERoute Route, int End)
     {
@@ -152,72 +169,73 @@ void AStormController::RunRiverChecks()
         while (RiverRun.Tick < End)
         {
             const int Before = RiverRun.Tick;
-            int Limit = End;
-            for (int I = 0; I < Pattern.Count; ++I)
-                if (Pattern.Drives[I].Until > Before)
-                {
-                    Limit = FMath::Min(End, Pattern.Drives[I].Until);
-                    break;
-                }
             const auto Control = Pattern.At(Before);
             bWide = Control.Wide;
             bSlow = Control.Slow;
-            StepRiver((Limit - Before) * Divide::Dt, FVector2D(Control.Direction.X, Control.Direction.Y));
-            if (RiverRun.Tick != Limit) { Test.bContinuous = false; break; }
+            StepRiver(Divide::Dt, FVector2D(Control.Direction.X, Control.Direction.Y));
+            if (RiverRun.Tick != Before + 1) { Test.bContinuous = false; break; }
+            if (Route == Divide::ERoute::Bridge && Divide::OverWater(RiverRun.Ground))
+            {
+                // Test even those contacts between two visible frames.
+                Test.bContinuous &= RiverRun.Tick == 3549 + Test.DeckTicks && Divide::OnBridge(RiverRun.Ground) &&
+                    FMath::Abs(RiverRun.Ground.X - Divide::Fork.X) < .01 &&
+                    FMath::IsNearlyEqual(Ground.Z, DivideView::DeckZ(RiverRun.Ground.Y));
+                ++Test.DeckTicks;
+            }
         }
         DisplayStep = float((End - Start) * Divide::Dt);
     };
-    if (N >= 91 && N <= 454 && (N < 239 || N > 242))
+    const bool bDriving = N >= 91 && N <= LastReplay && (N < 239 || N > 242);
+    const int DriveFrame = N - 91 - (N >= 243 ? 4 : 0);
+    const int Pass = DriveFrame / FramesPerDrive;
+    const int Slot = DriveFrame % FramesPerDrive + 1;
+    const bool bFixed = Pass == 1 || Pass == 3;
+    const int Post = N - LastReplay;
+    if (bDriving)
     {
-        if (N == 91)
+        if (Slot == 1)
         {
             StartRun();
-            RiverParity = MakeShared<FDivideParity>();
-            bReferencePass = true;
+            Test.DeckTicks = 0;
+            bReferencePass = Pass == 0;
+            if (bReferencePass) RiverParity = MakeShared<FDivideParity>();
+            bHighDetail = Pass < 2;
         }
         if (N == 243) ReadControls(0.f);
-        const int Slot = N - 90 - (N >= 243 ? 4 : 0);
-        ZoomGoal = Slot < 28 || (Slot >= 135 && Slot < 155) || (Slot >= 250 && Slot < 285) ? 0.f : 1.f;
-        DriveTo(Divide::ERoute::Circuit, Slot * 24);
-        if (Slot == 148) Test.HeldDeadline = D.TransferDeadline;
-        if (Slot == 221)
+        const bool bClose = Slot < 20 || (Slot >= 134 && Slot < 155) ||
+            (Slot >= 215 && Slot < 221) || (Slot >= 250 && Slot < 285);
+        ZoomGoal = !bFixed && bClose ? 0.f : 1.f;
+        DriveTo(Divide::ERoute::Bridge, Slot * 24);
+        if (bReferencePass && Slot == 148) Test.HeldDeadline = D.TransferDeadline;
+        if (bReferencePass && Slot == 221)
             Test.Expect(TEXT("blackout"), Test.bPausedTransfer && !D.WestPowered && !D.EastPowered &&
                 D.Reserve == Divide::EReserve::Locked && CueCounts[int(EStormCue::Breaker)] == 2);
-        if (Slot == 360)
+        if (Slot == FramesPerDrive)
         {
-            Test.Expect(TEXT("victory"), D.Won() && D.Wings == 2 && D.Warehouses == 8 &&
-                Score == 35000 && RiverRun.VictoryTick == 1725 && D.Latched && CueCounts[int(EStormCue::Latch)] == 1);
-            StepRiver(108., FVector2D::ZeroVector);
-            Test.bContinuous &= bFinished && Sheltered == 6 && Waiting == 66;
-            bReferencePass = false;
-        }
-    }
-    else if (N >= 455 && N <= 724)
-    {
-        const int Pass = (N - 455) / 90 + 1;
-        const int Slot = (N - 455) % 90 + 1;
-        if (Slot == 1) StartRun();
-        bHighDetail = Pass == 1;
-        ZoomGoal = Pass == 2 && (Slot < 8 || (Slot >= 34 && Slot < 40) || (Slot >= 63 && Slot < 72)) ? 0.f : 1.f;
-        DriveTo(Divide::ERoute::Circuit, Slot * 96);
-        if (Slot == 90)
-        {
+            if (bReferencePass)
+                Test.Expect(TEXT("victory"), D.Won() && D.Wings == 2 && D.Warehouses == 8 &&
+                    Score == 35000 && RiverRun.VictoryTick == 1725 && D.Latched && CueCounts[int(EStormCue::Latch)] == 1);
+            if (Test.DeckTicks == 992 && CheckReflectionRays() && D.Structures[Divide::WestFeeder].FallTick == 3206 &&
+                D.Structures[Divide::EastFeeder].FallTick == 5144 && D.Structures[Divide::FirstWing + 1].FallTick == 8265)
+                ++Test.DeckPasses;
             StepRiver(108., FVector2D::ZeroVector);
             Test.bContinuous &= bFinished && Sheltered == 6 && Waiting == 66;
         }
-        if (N == 724)
+        if (N == LastReplay)
         {
             Test.bContinuous &= RiverParity->Passed();
             Test.Write(RiverParity->Summary());
+            Test.Write(FString::Printf(TEXT("bridge passes=%d channelTicks=%d"), Test.DeckPasses, Test.DeckTicks));
+            Test.bContinuous &= Test.DeckPasses == 4;
             RiverParity.Reset();
-            bHighDetail = true;
         }
     }
-    else if (N == 725)
+    else if (Post == 1)
     {
+        bHighDetail = true;
         Test.bContinuous &= bFinished && Score == 35000;
     }
-    else if (N >= 735 && N < 835)
+    else if (Post >= 11 && Post < 111)
     {
         using R = Divide::ERoute;
         struct FTrial { R Route; int Points; int Win; bool bLatched; };
@@ -226,8 +244,8 @@ void AStormController::RunRiverChecks()
             {R::West, 11000, 6867, true}, {R::Late, 11000, 7587, true},
             {R::Waterfront, 21000, 1725, true}
         };
-        const int Index = (N - 735) / 20;
-        const int Frame = (N - 735) % 20;
+        const int Index = (Post - 11) / 20;
+        const int Frame = (Post - 11) % 20;
         const auto& Trial = Trials[Index];
         if (!Frame) StartRun();
         DriveTo(Trial.Route, (Frame + 1) * 480);
@@ -242,14 +260,14 @@ void AStormController::RunRiverChecks()
             Test.bContinuous &= bFinished && Sheltered == 72 && !Waiting && !Passengers;
         }
     }
-    else if (N == 835)
+    else if (Post == 111)
     {
         StartRun();
         DriveTo(Divide::ERoute::Glance, Divide::Hz * 15);
         ReferenceHits = D.Structures[0].RoofTick;
         Test.bGlanced = Score == 0 && ReferenceHits > 0 && D.Structures[0].Stage == 1 && D.Structures[7].Stage == 1;
     }
-    else if (N == 836)
+    else if (Post == 112)
     {
         bSlow = bWide = true;
         StepRiver(80., FVector2D(-1., 0.));
@@ -257,20 +275,24 @@ void AStormController::RunRiverChecks()
         Test.bContinuous &= Test.bGlanced && D.Structures[0].RoofTick == ReferenceHits && D.Structures[0].Stage == 2 &&
             RiverRun.VictoryTick == 8324 && Score == 12000 && bFinished && Sheltered == 72;
     }
-    else if (N >= 846 && N <= 917) StepRiver(2.5, FVector2D::ZeroVector);
+    else if (Post >= 122 && Post <= 193) StepRiver(2.5, FVector2D::ZeroVector);
     else
     {
-        if (N == 935) Test.Phase = 2;
+        if (Post == 211) Test.Phase = 2;
         ReadControls(Dt);
         if (bTravelPending) return;
     }
     FrameStorm(DisplayStep);
-    if (N >= 91 && N < 725)
+    if (bDriving)
     {
-        const bool bFixed = (N >= 455 && N <= 544) || N >= 635;
-        const int Slot = N < 455 ? N - 90 - (N >= 243 ? 4 : 0) : (N - 455) % 90 + 1;
         if (bFixed || Slot == 50 || Slot == 180) Test.bContinuous &= Zoom > .98f;
-        else if (Slot == 5 || Slot == 143) Test.bContinuous &= Zoom < .02f;
+        else if (Slot == 5 || Slot == 143 || Slot == 220) Test.bContinuous &= Zoom < .02f;
+        else if (Slot == 20 || Slot == 134 || Slot == 215) Test.bContinuous &= Zoom > .1f && Zoom < .9f;
+        if (Slot == 20) Test.bContinuous &= Lots->FallenSites() == 2;
+        if (Slot == 134) Test.bContinuous &= D.TransferDeadline == 5486 && Lots->LitSites() == 3;
+        if (Slot == 215) Test.bContinuous &= D.Reserve == Divide::EReserve::Locked && !Lots->LitSites();
+        if (Divide::OverWater(RiverRun.Ground))
+            Test.bContinuous &= City->BridgeSightlineClear(Eye, RiverRun.Ground);
         int Count = 0;
         for (const auto& Car : RiverRun.Traffic.Cars) Count += Car.Headlights();
         Test.bShownFleet |= Count > 0 && Fleet->MovingLights() == Count;
@@ -280,8 +302,11 @@ void AStormController::RunRiverChecks()
             Test.LitReflections = FMath::Max(Test.LitReflections, River->ReflectedLights());
         if (D.Reserve == Divide::EReserve::Locked && !Lots->LitSites() && River->ReflectedLights() <= Count)
             Test.bDark = true;
+        if (bPreviouslyContinuous && !Test.bContinuous)
+            Test.Write(FString::Printf(TEXT("bridge mismatch pass=%d slot=%d tick=%d zoom=%.3f fallen=%d lit=%d"),
+                Pass, Slot, RiverRun.Tick, Zoom, Lots->FallenSites(), Lots->LitSites()));
     }
-    if (D.Reserve == Divide::EReserve::Restored && Lots->LitSites() > 0 && N >= 735 && N < 835)
+    if (D.Reserve == Divide::EReserve::Restored && Lots->LitSites() > 0 && Post >= 11 && Post < 111)
     {
         Test.bRestored = true;
         Test.RestoredReflections = FMath::Max(Test.RestoredReflections, River->ReflectedLights());
@@ -290,14 +315,10 @@ void AStormController::RunRiverChecks()
     {
     case 22:
     {
-        FVector2D Hit;
-        const FVector Observer(-21234, 9600, 24271);
-        const bool bProjection = ADivideRiver::Project(Observer, FVector(6000, 13400, 900), Hit) &&
-            Hit.Equals(FVector2D(5026, 13264), 2.) && !ADivideRiver::Project(Observer, FVector(6000, 4800, 1000), Hit);
         Test.Expect(TEXT("switched"), !Street && !Evacuation && !TActorIterator<AStormStreet>(GetWorld()) &&
             !TActorIterator<AStormEvacuation>(GetWorld()) && bReady && RiverRun.Tick == 0 && Zoom == 1.f &&
             City->HasSurface() && Lots->HasSurface() && Fleet->HasSurface() && Vortex->HasStormMaterial() &&
-            River->IsReady() && bProjection && bHighDetail);
+            River->IsReady() && CheckReflectionRays() && bHighDetail);
         Shot(TEXT("RiverTitle"));
         break;
     }
@@ -326,11 +347,11 @@ void AStormController::RunRiverChecks()
     case 265: Shot(TEXT("RiverBridge")); break;
     case 318: Shot(TEXT("RiverBlackout")); break;
     case 371: Shot(TEXT("RiverYard")); break;
-    case 730: Shot(TEXT("RiverResults")); break;
-    case 918:
+    case LastReplay + 6: Shot(TEXT("RiverResults")); break;
+    case LastReplay + 194:
         Test.Expect(TEXT("expiry"), bFinished && TimeLeft == 0 && !D.Won() && !Score && Sheltered == 72);
         break;
-    case 925:
+    case LastReplay + 201:
         if (!Test.bContinuous || !Test.bShownFleet || !Test.bDark || !Test.bRestored ||
             !Test.LitReflections || !Test.RestoredReflections)
             Test.Write(FString::Printf(TEXT("diagnostic continuous=%d fleet=%d dark=%d restored=%d lit=%d relit=%d"),

@@ -15,7 +15,7 @@
 ## 3. Acceptance and delivery
 
 - [x] 3.1 Verify both victory routes, loss, recovery, retry, pause, district switches, full traffic traces and equivalent quality and zoom outcomes in the packaged game.
-- [ ] 3.2 Compare direct, east-first, west-first, warehouse-first and full circuit runs for time, score and shutter state. Replay the same waterfront drive across the bridge under low and high quality with and without zoom through collapse and blackout. Compare fixed-tick state by ID, including traffic, closures, shutter progress, exact transfer deadline and both sample reflection rays.
+- [x] 3.2 Compare direct, east-first, west-first, warehouse-first and full circuit runs for time, score and shutter state. Replay the same waterfront drive across the bridge under low and high quality with and without zoom through collapse and blackout. Compare fixed-tick state by ID, including traffic, closures, shutter progress, exact transfer deadline and both sample reflection rays.
 - [ ] 3.3 Record the live crossing. Compare framing, motion, obstruction, illumination and steering to the aerial target. Tune and replay.
 - [ ] 3.4 Profile three uncaptured repetitions per preset at 1080p and 4K, compare to the last verified build, optimize and retest.
 - [ ] 3.5 Resolve independent reviews and run prior district regressions, isolated profiles, relaunch, offline and failure fallback checks.

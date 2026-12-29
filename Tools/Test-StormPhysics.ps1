@@ -250,8 +250,8 @@ function Read-StormTrials([string[]]$Lines) {
 $exe = Get-Item -LiteralPath (Join-Path $Package 'TornadoInc.exe')
 $binaries = Join-Path $exe.DirectoryName 'TornadoInc/Binaries/Win64'
 if (!(Test-Path -LiteralPath "$binaries/TornadoInc-Win64-Shipping.exe" -PathType Leaf) -or
-    (Test-Path -LiteralPath "$binaries/TornadoInc.exe") -or $exe.VersionInfo.ProductName -cne 'Tornado Inc QA v6') {
-    throw 'A verified Shipping package with the Tornado Inc QA v6 launcher is required.'
+    (Test-Path -LiteralPath "$binaries/TornadoInc.exe") -or $exe.VersionInfo.ProductName -cne 'Tornado Inc QA v7') {
+    throw 'A verified Shipping package with the Tornado Inc QA v7 launcher is required.'
 }
 $gamePath = (Get-Item -LiteralPath "$binaries/TornadoInc-Win64-Shipping.exe").FullName
 $functional = Invoke-StormReplay '-CheckPhysics' 120

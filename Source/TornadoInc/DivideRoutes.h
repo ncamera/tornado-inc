@@ -8,7 +8,7 @@ namespace Divide
 {
     // Replays use the same held keys as play. A heading is a world direction,
     // so scripted camera moves need not change the player's steering.
-    enum class ERoute { Direct, East, West, Waterfront, Late, Glance, Circuit };
+    enum class ERoute { Direct, East, West, Waterfront, Late, Glance, Circuit, Bridge };
 
     struct FDrive
     {
@@ -23,7 +23,8 @@ namespace Divide
 
         explicit FRoute(ERoute Route)
         {
-            if (Route == ERoute::Waterfront || Route == ERoute::Glance || Route == ERoute::Circuit)
+            if (Route == ERoute::Waterfront || Route == ERoute::Glance ||
+                Route == ERoute::Circuit || Route == ERoute::Bridge)
             {
                 // Travel at full speed between warehouses, then linger beside
                 // both opposing frames. The glancing route never slows.
@@ -45,7 +46,15 @@ namespace Divide
                 }
                 Travel({63, 0}, Sites[WestFeeder]);
                 Add({}, 3.6);
-                Travel(Sites[WestFeeder], Sites[EastFeeder]);
+                if (Route == ERoute::Bridge)
+                {
+                    // Turn onto the centerline on land and leave it after the far bank.
+                    constexpr FPoint Entry{Fork.X, 58.}, Exit{Fork.X, 218.};
+                    Travel(Sites[WestFeeder], Entry);
+                    Travel(Entry, Exit);
+                    Travel(Exit, Sites[EastFeeder]);
+                }
+                else Travel(Sites[WestFeeder], Sites[EastFeeder]);
                 Add({}, 3.6);
                 Travel(Sites[EastFeeder], Sites[FirstWing]);
             }

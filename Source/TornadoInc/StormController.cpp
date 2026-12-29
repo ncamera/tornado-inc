@@ -29,7 +29,13 @@ void AStormController::BeginPlay()
     Super::BeginPlay();
     if (!IsLocalController()) return;
     const FString Selection = GetWorld()->URL.GetOption(TEXT("District="), TEXT("Crossing"));
-    bDivide = Selection == TEXT("Divide");
+    FString TestDirectory;
+    bChecking = FParse::Param(FCommandLine::Get(), TEXT("StormCheck")) &&
+        FParse::Value(FCommandLine::Get(), TEXT("UserDir="), TestDirectory) && !TestDirectory.IsEmpty();
+    bRiverBenchmark = bChecking && FParse::Param(FCommandLine::Get(), TEXT("StormDivideBenchmark"));
+    bCircuitFilm = bChecking && !bRiverBenchmark && FParse::Param(FCommandLine::Get(), TEXT("StormCircuit"));
+    bRiverCheck = bChecking && !bRiverBenchmark && !bCircuitFilm && FParse::Param(FCommandLine::Get(), TEXT("StormDivideCheck"));
+    bDivide = Selection == TEXT("Divide") || bRiverBenchmark || bCircuitFilm;
     Vortex = GetWorld()->SpawnActor<AStormVortex>();
     if (bDivide)
     {
@@ -48,20 +54,16 @@ void AStormController::BeginPlay()
     LoadComfort();
     ShowMenu(!bDivide && Selection != TEXT("Wind"));
     FrameStorm(0.f);
-    FString TestDirectory;
-    bChecking = FParse::Param(FCommandLine::Get(), TEXT("StormCheck")) &&
-        FParse::Value(FCommandLine::Get(), TEXT("UserDir="), TestDirectory) && !TestDirectory.IsEmpty();
-    bRiverCheck = bChecking && FParse::Param(FCommandLine::Get(), TEXT("StormDivideCheck"));
     bAudioCheck = bChecking && FParse::Param(FCommandLine::Get(), TEXT("StormAudioCheck"));
     bResumeCheck = bChecking && FParse::Param(FCommandLine::Get(), TEXT("StormResumeCheck"));
     bPhysicsCheck = bChecking && FParse::Param(FCommandLine::Get(), TEXT("StormPhysicsCheck"));
     bComparePhysics = bPhysicsCheck && FParse::Param(FCommandLine::Get(), TEXT("StormCompare"));
-    bFilming = bChecking && FParse::Param(FCommandLine::Get(), TEXT("StormFootage"));
+    bFilming = bCircuitFilm || (bChecking && FParse::Param(FCommandLine::Get(), TEXT("StormFootage")));
     if (bFilming)
     {
         bRouteDetour = FParse::Param(FCommandLine::Get(), TEXT("StormDetour"));
         bRouteFilm = bRouteDetour || FParse::Param(FCommandLine::Get(), TEXT("StormDirect"));
-        bRoutePreview = bRouteFilm && FParse::Param(FCommandLine::Get(), TEXT("StormPreview"));
+        bRoutePreview = (bRouteFilm || bCircuitFilm) && FParse::Param(FCommandLine::Get(), TEXT("StormPreview"));
         FApp::SetFixedDeltaTime(1. / 60.);
         FApp::SetUseFixedTimeStep(true);
     }
@@ -120,12 +122,18 @@ void AStormController::StartRun()
 void AStormController::PlayerTick(float DeltaSeconds)
 {
     if (bRiverCheck) QueueRiverInput();
-    else if (bChecking && !bPhysicsCheck && !bFilming) QueueCheckInput();
+    else if (bChecking && !bRiverBenchmark && !bPhysicsCheck && !bFilming) QueueCheckInput();
     Super::PlayerTick(DeltaSeconds);
     if (bTravelPending || !Vortex || (!bDivide && !Street)) return;
+    if (bRiverBenchmark)
+    {
+        BenchmarkRiver();
+        return;
+    }
     if (bFilming)
     {
-        if (bRouteFilm) RecordJourney(DeltaSeconds);
+        if (bCircuitFilm) RecordCircuit(DeltaSeconds);
+        else if (bRouteFilm) RecordJourney(DeltaSeconds);
         else RecordFootage(DeltaSeconds);
         return;
     }
@@ -312,7 +320,7 @@ void AStormController::UpdateDistrictDisplay()
     Waiting = Evacuation->GetWaiting();
 }
 
-void AStormController::FrameStorm(float Dt)
+void AStormController::AdvanceStormView(float Dt)
 {
     if (!bSuspended && !bFinished)
     {
@@ -328,6 +336,11 @@ void AStormController::FrameStorm(float Dt)
         ZoomLead = ZoomGoal + (ZoomLead - ZoomGoal) * Decay;
         Zoom = FMath::Lerp(Smoothed, FMath::FInterpConstantTo(Zoom, Smoothed, Dt, .72f), MotionBlend);
     }
+}
+
+void AStormController::FrameStorm(float Dt)
+{
+    AdvanceStormView(Dt);
     if (bDivide)
     {
         FrameRiver(Dt);

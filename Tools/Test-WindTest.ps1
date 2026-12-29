@@ -15,7 +15,7 @@ if (!(Test-Path -LiteralPath "$binaries/TornadoInc-Win64-Shipping.exe" -PathType
     (Test-Path -LiteralPath "$binaries/TornadoInc.exe")) {
     throw 'Refusing to launch an unverified or Development package. Rebuild as Shipping.'
 }
-if ($exe.VersionInfo.ProductName -cne 'Tornado Inc QA v6') {
+if ($exe.VersionInfo.ProductName -cne 'Tornado Inc QA v7') {
     throw 'This package needs a different version of the QA launcher. Use the test script from its own revision.'
 }
 $profilePath = Join-Path ([IO.Path]::GetFullPath($Profiles)) ([guid]::NewGuid().ToString('N'))
@@ -73,6 +73,7 @@ if ($Divide) {
     $expected = @($names | ForEach-Object { "DivideCheck PASS $_" }) + 'DivideCheck complete failures=0'
     $expected = $expected[0..6] + @(
         'DivideCheck passes=4/4 ticksPerPass=21600 partialTicks=0 cars=24 sites=12',
+        'DivideCheck bridge passes=4 channelTicks=992',
         'DivideCheck route 0 win=4727 points=8000 latched=1',
         'DivideCheck route 1 win=4652 points=21500 latched=1',
         'DivideCheck route 2 win=6867 points=11000 latched=1',

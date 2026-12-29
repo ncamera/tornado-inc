@@ -10,7 +10,10 @@ class UDivideCheckSession : public UGameInstanceSubsystem
     GENERATED_BODY()
 public:
     int Phase = 0;
+    FString Report;
     int Errors = 0;
+    int DeckTicks = 0;
+    int DeckPasses = 0;
     bool bPausedTransfer = false;
     bool bContinuous = true;
     int HeldDeadline = 0;
